@@ -2,17 +2,19 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { benchmark, type Sample } from "./benchmark";
 import { pipe } from "./pipe";
 import { sessionKey } from "./web";
-import type { Route, Rule } from "../shared/routes";
+import type { Route } from "../shared/routes";
+import type { Action, State } from "../shared/actions";
 import type { Mode } from "../shared/window";
-import { discover, link, measure, remember, report, send, tune } from "../shared/contracts";
+import { discover, link, measure, command, presence, reply, report, send, tune } from "../shared/contracts";
 import { DATA, FIN, OPEN, RESET } from "../shared/wire";
 
 type Results = Awaited<ReturnType<typeof benchmark>>;
-export type Host = {
+export type Host = State & {
   id: string; label: string; platform: string;
-  rules: Rule[];
+  announce(peers: string[]): Promise<boolean>;
+  respond(id: string, result?: string, error?: string): Promise<boolean>;
   createTunnel(local: Host, remote: Host, route: Route): Tunnel;
-  save(rules: Rule[]): Promise<boolean>;
+  command(input: Action): Promise<string>;
   discover(): Promise<number[]>;
   configure(key: string, window: Mode): Promise<boolean>;
   sample: Sample;
@@ -23,18 +25,25 @@ export type Host = {
 };
 
 export function hostApi(client: PluginClientContext,
-  identity: Pick<Host, "id" | "label" | "platform" | "rules">): Host {
+  identity: Pick<Host, "id" | "label" | "platform"> & State, token: string): Host {
+  let announced = Promise.resolve(true);
   const host: Host = {
     ...identity,
     createTunnel: (local, remote, route) => new Tunnel(local, remote, route),
-    save: rules => client.rpc(remember, { local: identity.id, before: host.rules, rules }),
+    // Do not let an older RPC replace the latest peer set after a reconnect.
+    announce: peers => {
+      announced = announced.catch(() => false).then(() => client.rpc(presence, { client: token, peers }));
+      return announced;
+    },
+    respond: (id, result, error) => client.rpc(reply, { client: token, id, result, error }),
+    command: input => client.rpc(command, input),
     discover: () => client.rpc(discover, {}),
     configure: (key, window) => client.rpc(tune, { key, window }),
     sample: (key, size, width, extended) => client.rpc(measure, { key, size, width, extended }),
     write: bytes => client.rpc(send, bytes),
     open: (key, route, receive, fail) => client.subscribe(link, identity.id === route.destination ?
-      { side: "listen", key, window: route.window ?? "auto", port: route.mapped, peer: route.source, peerPort: route.port } :
-      { side: "connect", key, window: route.window ?? "auto", port: route.port, peer: route.destination, peerPort: route.mapped }, receive, {
+      { client: token, side: "listen", key, window: route.window ?? "auto", port: route.mapped, peer: route.source, peerPort: route.port } :
+      { client: token, side: "connect", key, window: route.window ?? "auto", port: route.port, peer: route.destination, peerPort: route.mapped }, receive, {
       onClosed: ({ error }) => fail(error ?? Error("Subscription closed")),
     }),
     log: (key, download, upload) => client.rpc(report, { key, download, upload }),

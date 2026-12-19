@@ -2,17 +2,18 @@ import type { PluginClientContext, PluginScreenProps, PluginSidebarItemProps } f
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Platform } from "react-native";
 import { hostApi, type Host } from "./client/tunnel";
+import { sessionKey } from "./client/web";
 import { Connections } from "./client/connections";
 import { Ports } from "./client/ports";
 import { control, getDistribution } from "./shared/contracts";
 
 // Bump for incompatible in-memory contracts. A reloaded host supplies its
 // own tunnel factory so an older sibling cannot pin the old transport code.
-const scope = globalThis as typeof globalThis & { __portBridgeV1?: Connections };
+const scope = globalThis as typeof globalThis & { __portBridgeV2?: Connections };
 
 export default function contribute(client: PluginClientContext) {
   if (Platform.OS !== "web") return () => {};
-  const registry = scope.__portBridgeV1 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
+  const registry = scope.__portBridgeV2 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
   let self: Host | undefined;
   let error = "";
   let disposed = false;
@@ -32,16 +33,16 @@ export default function contribute(client: PluginClientContext) {
       reconnect = setTimeout(watch, 5000);
     }
     try {
-      sub = client.subscribe(control, {}, event => {
+      const token = Array.from(sessionKey(), n => n.toString(16).padStart(2, "0")).join("");
+      sub = client.subscribe(control, { client: token }, event => {
         if (closed || disposed) return;
         if (event.type === "hello") {
           unregister();
-          self = hostApi(client, event);
+          self = hostApi(client, event, token);
           registry.add(self);
           error = "";
-        } else if (event.type === "preference") {
-          if (self) registry.preference(self, event.rules);
-        }
+        } else if (self && event.type === "state") registry.update(self, event);
+        else if (self && event.type === "job") void registry.job(self, event);
       }, { onClosed: event => lost(event.error) });
       void sub.ready.catch(lost);
     } catch (e) { lost(e); }
@@ -62,6 +63,6 @@ export default function contribute(client: PluginClientContext) {
     clearTimeout(reconnect);
     unregister();
     sub?.();
-    if (!registry.hosts.size && scope.__portBridgeV1 === registry) delete scope.__portBridgeV1;
+    if (!registry.hosts.size && scope.__portBridgeV2 === registry) delete scope.__portBridgeV2;
   };
 }

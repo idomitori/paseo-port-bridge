@@ -1,4 +1,5 @@
-import { getPaseoClient, type PluginHostSummary, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { permissions } from "../shared/contracts";
+import { useSettings, getPaseoClient, type PluginHostSummary, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Package } from "../shared/distribution";
@@ -34,10 +35,11 @@ export function hostInfo(h: Entry) {
 
 type Plan = { target: string; pkg: Package; workspaces: { id: string; name: string }[] };
 type Props = {
-  entries: Entry[]; theme: PluginScreenProps["theme"]; refresh(): void;
+  agentHost: string; entries: Entry[]; theme: PluginScreenProps["theme"]; refresh(): void;
   name(id: string): string; getPackage(): Promise<Package>;
 };
-export function HostList({ entries, theme, name, getPackage, refresh }: Props) {
+export function HostList({ entries, theme, name, getPackage, refresh, agentHost }: Props) {
+  const settings = useSettings(permissions);
   const [plan, setPlan] = useState<Plan>();
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
@@ -97,6 +99,22 @@ export function HostList({ entries, theme, name, getPackage, refresh }: Props) {
     </View>)}
     {entries.some(h => /disabled|not ready|failed/i.test(h.status)) &&
       <Text style={muted}>Check Settings → Plugins on the affected host, then refresh.</Text>}
+    <Text style={{ color: colors.foreground, fontWeight: "600", marginTop: 10 }}>Agent access · {agentHost}</Text>
+    <Text style={muted}>Applies to interactive agents on the host selected in the screen header.
+      Read only includes hosts, forwards and listening ports. Manage allows changing forwards
+      across connected hosts and running data transfers. Only enable it for trusted agents.</Text>
+    {settings.status === "ready" ? <View style={row}>
+      {(["off", "read", "manage"] as const).map(access =>
+        <Pressable key={access} accessibilityRole="radio" accessibilityState={{checked: settings.values.access === access}}
+          disabled={settings.saving || settings.values.access === access}
+          onPress={() => void settings.save({ access }, settings.revision)}
+          style={{ padding: 9, borderRadius: 6, backgroundColor: settings.values.access === access ? colors.accent : colors.surface2 }}>
+          <Text style={{ ...muted, color: settings.values.access === access ? colors.accentForeground : colors.foreground }}>
+            {access === "off" ? "Off" : access === "read" ? "Read only" : "Manage"}
+          </Text>
+        </Pressable>)}
+    </View> : <Text style={muted}>{settings.status === "loading" ? "Loading…" : settings.error}</Text>}
+    {!!settings.saveError && <Text style={muted}>{settings.saveError}</Text>}
     {!!busy && <Text style={muted}>{busy}</Text>}
     {!!message && <Text selectable style={muted}>{message}</Text>}
     {plan && <View style={{ gap: 6, padding: 10, backgroundColor: colors.surface0, borderRadius: 8 }}>

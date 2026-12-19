@@ -75,7 +75,52 @@ forward are rejected. Only TCP over 127.0.0.1, not UDP or IPv6.
 Disabling it leaves the current tunnel up. **Stop** closes only that row
 and disables auto. **More → Delete** removes it after confirmation.
 Closing the screen does not stop forwarding. Reconnect does not restore
-in-flight TCP transfers. Use a single Desktop window for this prototype.
+in-flight TCP transfers.
+
+## Multiple windows
+
+Keep both endpoints connected in at least one Desktop window. Each destination
+assigns each port to one connected window that also sees the source. Other
+windows show the destination's listener state and can change the route without
+starting a second listener. Traffic counters and local diagnostics belong to
+the owner. If that window disconnects, another eligible window can restore
+auto-connect routes. A manually started route is not automatically restarted.
+Use matching plugin versions on both hosts.
+
+## Agent tools
+
+In **Port Bridge → Hosts → Agent access**, choose the agent's host in the
+screen header. The setting is per daemon, not per workspace or per agent:
+
+- **Off** rejects all Port Bridge tool calls.
+- **Read only** (default) allows interactive agents to see connected bridge
+  hosts, saved routes, listener state and local TCP port suggestions.
+- **Manage** also permits these agents to change forwards across hosts visible
+  to the connected Desktop and run speed tests. Only grant it on a trusted
+  agent host. No tool installs plugins or changes access settings.
+
+Tools use Paseo's native agent integration, subject to provider capabilities
+and tool policy. They are not attached to background or history sessions.
+Access is checked on each call; a listed tool can still be denied. After an
+upgrade, start a new prompt in an idle session to pick up the definitions.
+
+| Tool | Purpose |
+| --- | --- |
+| `port_bridge_list_hosts` | Ready hosts in a connected Desktop and the agent's own host ID |
+| `port_bridge_discover` | IPv4 TCP suggestions on a source host |
+| `port_bridge_list` | Saved routes and actual listener status |
+| `port_bridge_forward` | Forward a port; defaults to the agent host as source, same destination port and auto-connect |
+| `port_bridge_start` | Start a saved route without changing auto-connect |
+| `port_bridge_stop` | Stop and disable auto-connect |
+| `port_bridge_remove` | Remove a saved route |
+| `port_bridge_configure` | Change auto-connect or transfer window |
+| `port_bridge_speed_test` | Run a 60 MiB test or explicitly request a 320 MiB extended test |
+
+Example: “Forward 5173 from this host to Windows.” The agent should first look
+up server IDs and ask if the destination is ambiguous. Start and forward
+require an active listener, not a healthy application. If a command times out
+or is canceled after dispatch, inspect the route before retrying: a saved
+change can survive a missing reply. A failed bind can leave a saved route.
 
 ## Transfer window
 
@@ -113,6 +158,7 @@ idle timeout. OPEN may carry initial data within 15 ms. For development, use Nod
 npm ci
 npm run typecheck
 npm test
+npm run test:sdk
 ```
 
 Windows and Linux have been exercised together with a Windows Desktop client.

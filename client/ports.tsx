@@ -19,7 +19,7 @@ function explain(message: string, port: number) {
   return message;
 }
 
-export function Ports({ theme, layout, connections: c, hostError, getPackage }: Props) {
+export function Ports({ theme, layout, host, connections: c, hostError, getPackage }: Props) {
   const [, update] = useState(0);
   const [adding, setAdding] = useState(false);
   const [expanded, setExpanded] = useState("");
@@ -35,7 +35,7 @@ export function Ports({ theme, layout, connections: c, hostError, getPackage }: 
     return () => clearInterval(timer);
   }, []);
   const rows = [...c.rows.values()];
-  const count = rows.filter(r => r.tunnel?.active).length;
+  const count = rows.filter(r => c.active(r)).length;
   const compact = layout.compact || (width > 0 && width < 880);
   const colors = theme.colors;
   const text = { color: colors.foreground, fontSize: theme.fontSize?.base ?? 14 };
@@ -80,8 +80,8 @@ export function Ports({ theme, layout, connections: c, hostError, getPackage }: 
     const id = slot(route);
     const dest = c.hosts.get(route.destination);
     const online = dest && c.hosts.has(route.source);
-    const running = t && !t.stopped;
-    const active = t?.active;
+    const active = c.active(row);
+    const running = active || (t && !t.stopped);
     const metrics = t?.measurements;
     const stats = t?.stats();
     const address = "127.0.0.1:" + route.mapped;
@@ -111,8 +111,8 @@ export function Ports({ theme, layout, connections: c, hostError, getPackage }: 
             </View>
           </Pressable>
           <View style={{ ...line, marginLeft: "auto", gap: 3 }}>
-            {online && (running || retry ? button("Stop", () => void c.change(row, "stop"))
-              : button("Start", () => c.connect(row), "primary"))}
+            {(online || active) && (running || retry ? button("Stop", () => void c.change(row, "stop"))
+              : button("Start", () => void c.change(row, "start"), "primary"))}
             {button(show ? "Less" : "More", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet")}
           </View>
         </View>
@@ -166,10 +166,11 @@ export function Ports({ theme, layout, connections: c, hostError, getPackage }: 
               <Text key={i} style={{ ...text, flex: 1, textAlign: i ? "right" : "left",
                 fontWeight: cells[0] === (typeof route.window === "number" ? String(route.window) : "Auto") ? "700" : "400" }}>{v}</Text>)}</View>)}
         </>}
-        {active && !!t.result && <Text style={muted}>{t.result}</Text>}
+        {active && !t && <Text style={muted}>Traffic is handled by another Desktop window.</Text>}
+        {active && !!t?.result && <Text style={muted}>{t.result}</Text>}
         <View style={{ ...line, flexWrap: "wrap" }}>
-          {active && !t.busy && button("Run speed test · 60 MiB", () => void t.test())}
-          {active && !t.busy && button("Test limits · 320 MiB", () => void t.test(true))}
+          {active && t && !t.busy && button("Run speed test · 60 MiB", () => void t.test())}
+          {active && t && !t.busy && button("Test limits · 320 MiB", () => void t.test(true))}
           {dest && (confirm !== id ? button("Delete", () => setConfirm(id), "danger") : <>
             {button("Cancel", () => setConfirm(""))}
             {button("Delete forward?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}
@@ -193,7 +194,7 @@ export function Ports({ theme, layout, connections: c, hostError, getPackage }: 
       </View>
       {!!issue && <Text selectable style={{ ...text, color: colors.statusDanger }}>{issue}</Text>}
       {ready < 2 && <Text style={muted}>Two ready hosts are required. Open Hosts to check or install Port Bridge.</Text>}
-      {showHosts && <HostList entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />}
+      {showHosts && <HostList agentHost={host.label} entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />}
       {adding && <Editor c={c} entries={entries} manage={() => setShowHosts(true)} compact={compact} name={name} theme={theme} close={() => setAdding(false)} />}
       <View style={{ borderWidth: 1, borderRadius: 12, borderColor: colors.border, backgroundColor: colors.surface1 }}>
         {!compact && <View style={{ ...line, padding: 14 }}>

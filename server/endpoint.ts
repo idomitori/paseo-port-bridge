@@ -10,7 +10,7 @@ const host = "127.0.0.1";
 type Peer = { socket: Socket; window: SendWindow; write: ReturnType<typeof orderedWriter>; reset: boolean; pump(): void };
 
 export function endpoint(side: "listen" | "connect", key: Uint8Array,
-  push: (bytes: Uint8Array) => Promise<void>, port = 18080, mode: Mode = "auto") {
+  push: (bytes: Uint8Array) => Promise<void>, port = 18080, mode: Mode = "auto", onFailure?: () => void) {
   const probes = diagnostics(key, push);
   const peers = new Map<number, Peer>();
   let next = 0, closed = false;
@@ -56,6 +56,7 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
     attach(++next, socket);
   }) : undefined;
   function stop() {
+    if (closed) return;
     closed = true;
     probes.stop();
     listener?.close();
@@ -68,7 +69,7 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
       listener.once("error", reject);
       listener.listen({ host, port, exclusive: true }, () => {
         listener.off("error", reject);
-        listener.on("error", stop);
+        listener.on("error", () => { if (!closed) { stop(); onFailure?.(); } });
         resolve();
       });
     });

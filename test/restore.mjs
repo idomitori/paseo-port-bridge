@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { preference } from "../server/preference.ts";
 import { parseListeners } from "../server/listeners.ts";
+import { editRules } from "../shared/actions.ts";
 import { Connections } from "../client/connections.ts";
 import { portNumber, validate } from "../shared/routes.ts";
 
@@ -55,8 +56,17 @@ test("manual input allows all valid ports; invalid or repeated destination rejec
 });
 
 function setup() {
-  const local = { id: "srv_win", platform: "win32", rules: [rule], save: async () => true };
-  const remote = { id: "srv_linux", platform: "linux", rules: [], save: async () => true };
+  const host = (id, platform, rules) => ({ id, platform, rules, active: [],
+    announce: async () => true, revision: 0, owned: rules.map(r => r.mapped),
+    async command(a) {
+      const next = editRules(this.rules, a);
+      registry.update(this, { revision: this.revision + 1, rules: next, active: [],
+        owned: next.map(r => r.mapped), halt: a.op === "stop" ? a.mapped : undefined });
+      if (a.op === "forward") registry.connect(registry.rows.get(id + ":" + a.mapped));
+      return "{}";
+    } });
+  const local = host("srv_win", "win32", [rule]);
+  const remote = host("srv_linux", "linux", []);
   const sessions = [];
   const registry = new Connections((local, remote, route) => {
     const session = {
@@ -127,7 +137,7 @@ test("independent rows, manual unknown port, reverse, remap, duplicate and delet
   assert.equal(row.tunnel, sessions[0]);
   await c.change(row, "auto");
   assert.ok(row.tunnel.active);
-  local.save = async () => { throw Error("disk"); };
+  local.command = async () => { throw Error("disk"); };
   await c.change(row, "delete");
   assert.match(c.error, /disk/);
   assert.ok(row.tunnel.active);

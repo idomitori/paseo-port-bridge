@@ -1,12 +1,13 @@
 {
   "name": "paseo-port-bridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Private TCP port forwarding between Paseo hosts.",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/transport.mjs test/restore.mjs test/window.mjs test/hosts.mjs"
+    "test:sdk": "node --experimental-strip-types --test test/agents.mjs",
+    "test": "node --experimental-strip-types --test test/transport.mjs test/restore.mjs test/window.mjs test/hosts.mjs test/control.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.21.5",

@@ -1,12 +1,17 @@
-import { defineRpc, defineSubscription } from "@getpaseo/plugin";
-import { MAX_WINDOW, LIMITS, WINDOWS } from "./window";
+import { defineRpc, defineSubscription, defineSettings } from "@getpaseo/plugin";
+import { MAX_WINDOW, LIMITS, WINDOWS } from "./window.ts";
 import { z } from "zod";
 
+const token = z.string().regex(/^[a-f0-9]{32}$/);
 const port = z.number().int().min(1).max(65535);
 const host = z.string().regex(/^srv_[\w-]{1,128}$/);
 const mode = z.union([z.literal("auto"), z.number().int().min(1).max(MAX_WINDOW)]);
 const width = z.union([z.literal(WINDOWS), z.literal(LIMITS)]);
 const rules = z.array(z.object({ source: host, port, mapped: port, auto: z.boolean(), window: mode.optional() })).max(32);
+export const permissions = defineSettings({
+  id: "agent-access", scope: "host", version: 1,
+  schema: z.object({ access: z.enum(["off", "read", "manage"]).default("read") }),
+});
 export const getDistribution = defineRpc({
   name: "ports.distribution", input: z.object({}),
   output: z.object({ source: host, version: z.string().regex(/^\d+\.\d+\.\d+$/),
@@ -17,28 +22,38 @@ export const discover = defineRpc({
 });
 export const link = defineSubscription({
   name: "ports.adaptive.link",
-  input: z.object({ key: z.string().regex(/^[a-f0-9]{32}$/), side: z.enum(["listen", "connect"]), port, peer: host, peerPort: port, window: mode }),
+  input: z.object({ client: token, key: token, side: z.enum(["listen", "connect"]), port, peer: host, peerPort: port, window: mode }),
   event: z.instanceof(Uint8Array),
 });
 export const send = defineRpc({
   name: "ports.fast.send", input: z.instanceof(Uint8Array), output: z.boolean(),
 });
 
-export const remember = defineRpc({
-  name: "ports.routes.save",
-  input: z.object({ local: host, before: rules, rules }),
-  output: z.boolean(),
+const action = z.object({
+  op: z.enum(["forward", "start", "stop", "remove", "configure", "speed_test"]),
+  source: host, destination: host, mapped: port, port, auto: z.boolean().optional(),
+  window: mode.optional(), extended: z.boolean().optional(),
 });
-
+const query = z.union([action, z.object({ op: z.enum(["list_hosts", "list"]) }),
+  z.object({ op: z.literal("discover"), source: host })]);
+const state = { rules, owned: z.array(port), active: z.array(port),
+  revision: z.number().int(), halt: port.optional() };
 export const control = defineSubscription({
-  name: "ports.control.v6", input: z.object({}),
+  name: "ports.control.v7", input: z.object({ client: token }),
   event: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("hello"), id: host, label: z.string(), platform: z.string(), rules }),
-    z.object({ type: z.literal("preference"), rules }),
+    z.object({ type: z.literal("hello"), id: host, label: z.string(), platform: z.string(), ...state }),
+    z.object({ type: z.literal("state"), ...state }),
+    z.object({ type: z.literal("job"), id: z.string(), query, owner: z.boolean(), deadline: z.number() }),
   ]),
 });
-
-const token = z.string().regex(/^[a-f0-9]{32}$/);
+export const presence = defineRpc({
+  name: "ports.peers", input: z.object({ client: token, peers: z.array(host).max(256) }), output: z.boolean(),
+});
+export const command = defineRpc({ name: "ports.command", input: action, output: z.string() });
+export const reply = defineRpc({
+  name: "ports.reply", input: z.object({ client: token, id: z.string(), result: z.string().max(512000).optional(),
+    error: z.string().max(2048).optional() }), output: z.boolean(),
+});
 export const tune = defineRpc({
   name: "ports.tune", input: z.object({ key: token, window: mode }), output: z.boolean(),
 });

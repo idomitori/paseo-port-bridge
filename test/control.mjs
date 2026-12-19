@@ -1,0 +1,144 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Coordinator } from "../server/coordinator.ts";
+import { Connections } from "../client/connections.ts";
+
+const source = "srv_linux", destination = "srv_windows";
+const forward = { op:"forward", source, destination, port:5173, mapped:8080 };
+const signal = new AbortController().signal;
+const slot = destination + ":8080";
+const store = () => ({
+  rules:[], async read() { return structuredClone(this.rules); },
+  async save(next) { this.rules = structuredClone(next); },
+});
+
+async function setup({ fail = false } = {}) {
+  const saved = store();
+  const sockets = new Map();
+  const hub = new Coordinator(p => sockets.delete(p));
+  await hub.load(saved);
+  const started = [];
+  function desktop(id) {
+    const c = new Connections((local, remote, route) => ({
+      active:false, stopped:false, async configure() {},
+      async start() {
+        started.push(id);
+        if (fail) { this.status = "EADDRINUSE"; this.stop(); return; }
+        assert.ok(hub.binding(id, route.mapped, remote.id, route.port));
+        assert.ok(!sockets.has(route.mapped));
+        sockets.set(route.mapped, id);
+        this.active = true;
+        hub.listening(route.mapped, true);
+      },
+      stop() {
+        if (this.stopped) return;
+        this.active = false;
+        this.stopped = true;
+        this.onStop();
+        if (sockets.get(route.mapped) === id) {
+          sockets.delete(route.mapped);
+          hub.listening(route.mapped, false);
+        }
+      },
+    }));
+    const state = hub.join(id, async event => {
+      if (event.type === "state") c.update(local, event);
+      else await c.job(local, event);
+    });
+    const local = { ...state, id:destination, label:"Windows", platform:"win32",
+      announce:async ids => hub.peers(id,ids),
+      respond:async (...args) => hub.reply(id,...args),
+      command:a=>hub.command(a,saved,signal) };
+    const remote = { id:source, rules:[], owned:[], active:[], announce:async()=>{},
+      discover:async()=>[5173] };
+    c.add(local);
+    c.add(remote);
+    return { c, local, remote };
+  }
+  return { hub, saved, sockets, started, desktop };
+}
+
+test("two windows: one owner, real state on both, retries are idempotent and owner hands off", async () => {
+  const { hub, desktop, started, sockets, saved } = await setup();
+  const a = desktop("A"), b = desktop("B");
+  const result = JSON.parse(await hub.request(forward,signal));
+  assert.equal(result.address, "127.0.0.1:8080");
+  assert.equal(result.active,true);
+  await b.c.execute(forward);
+  assert.deepEqual(started, ["A"]);
+  assert.ok(b.c.active(b.c.rows.get(slot)));
+  assert.equal(b.c.rows.get(slot).tunnel,undefined);
+  assert.ok(!hub.binding("B",8080,source,5173));
+  a.c.remove(a.remote);
+  assert.deepEqual(started, ["A","B"]);
+  assert.equal(sockets.get(8080),"B");
+  a.c.add(a.remote);
+  assert.deepEqual(started, ["A","B"]);
+  await a.c.change(a.c.rows.get(slot),"stop");
+  assert.equal(sockets.size,0);
+  assert.equal(saved.rules[0].auto,false);
+  assert.ok(!b.c.active(b.c.rows.get(slot)));
+  await a.c.change(a.c.rows.get(slot),"start");
+  assert.equal(sockets.get(8080),"B");
+  assert.equal(saved.rules[0].auto,false);
+  await a.c.change(a.c.rows.get(slot),"delete");
+  assert.equal(a.c.rows.size+b.c.rows.size,0);
+  assert.equal(sockets.size,0);
+  assert.deepEqual(saved.rules,[]);
+});
+
+test("no success on listener failure; preserve manual route, reject stale source and overlapping edits", async () => {
+  const { desktop, saved, sockets } = await setup({fail:true});
+  const { c } = desktop("A");
+  const p = c.execute({...forward,auto:false});
+  await assert.rejects(c.execute({...forward,op:"remove"}),/in progress/);
+  await assert.rejects(p,/EADDRINUSE/);
+  assert.equal(sockets.size,0);
+  assert.equal(saved.rules.length,1);
+  await assert.rejects(c.execute({...forward,op:"remove",port:9999}),/another forward/);
+  saved.rules[0].auto=true;
+  await assert.rejects(c.execute({...forward,op:"stop"}),/on disk/);
+});
+
+test("manual start, auto off without stopping, listener failover on Desktop loss", async () => {
+  const { hub, desktop, sockets, started } = await setup();
+  const a = desktop("A"), b = desktop("B");
+  const cmd = q => a.c.execute({ ...forward,...q });
+  await cmd({auto:false});
+  const row = b.c.rows.get(slot);
+  await b.c.change(row,"auto");
+  await b.c.change(row,"auto");
+  assert.equal(sockets.get(8080),"A");
+  await b.c.change(row,"auto");
+  hub.leave("A");
+  assert.deepEqual(started,["A","B"]);
+  assert.equal(sockets.get(8080),"B");
+  const info = JSON.parse(await hub.request({op:"list"},signal));
+  assert.equal(info.forwards[0].active,true);
+  const ports = JSON.parse(await hub.request({op:"discover",source},signal));
+  assert.deepEqual(ports.ports,[5173]);
+});
+
+test("ignore stale, wrong-owner and duplicate replies; reject disconnect, cancel and timeout", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const hub = new Coordinator(()=>{});
+  let job;
+  hub.join("A",async e=>{if(e.type==="job")job=e});
+  const query = {op:"list"};
+  const first = hub.request(query,signal);
+  assert.equal(hub.reply("B",job.id,"bad"),false);
+  assert.equal(hub.reply("A",job.id,"ok"),true);
+  assert.equal(hub.reply("A",job.id,"again"),false);
+  assert.equal(await first,"ok");
+  const aborted = new AbortController();
+  const second = hub.request(query,aborted.signal);
+  aborted.abort();
+  await assert.rejects(second,/canceled/);
+  const third = hub.request(query,signal);
+  t.mock.timers.tick(26000);
+  await assert.rejects(third,/timed out/);
+  const fourth = hub.request(query,signal);
+  hub.leave("A");
+  await assert.rejects(fourth,/disconnected/);
+  assert.throws(()=>hub.request(query,signal),/No connected/);
+});

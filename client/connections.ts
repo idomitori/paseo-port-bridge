@@ -1,11 +1,12 @@
 import type { Host, Tunnel } from "./tunnel";
-import { conflict, same, slot, validate, type Rule, type Route } from "../shared/routes.ts";
+import { action, type Action, type State, type Job } from "../shared/actions.ts";
+import { conflict, same, slot, type Rule, type Route } from "../shared/routes.ts";
 
 import type { Mode } from "../shared/window";
 type Factory = (destination: Host, source: Host, route: Route) => Tunnel;
 export type Row = {
   route: Route; tunnel?: Tunnel; attempts: number; retryAt: number;
-  timer?: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>; starting?: Promise<void>;
 };
 
 // Entries share the same Desktop realm. A destination + port has one owner.
@@ -16,6 +17,7 @@ export class Connections {
   rows = new Map<string, Row>();
   saving = false;
   error = "";
+  private seen = new Set<string>();
   private create: Factory;
   constructor(create: Factory) { this.create = create; }
 
@@ -25,13 +27,38 @@ export class Connections {
     this.hosts.set(host.id, host);
     this.labels.set(host.id, host.label);
     this.preference(host, host.rules);
+    this.announce();
   }
   remove(host: Host) {
     if (this.hosts.get(host.id) !== host) return;
     this.hosts.delete(host.id);
+    this.announce();
     for (const row of this.rows.values()) {
       if ([row.route.source, row.route.destination].includes(host.id)) this.release(row);
     }
+  }
+  private announce() {
+    const ids = [...this.hosts.keys()];
+    for (const host of this.hosts.values()) {
+      void host.announce(ids).catch(() => {
+        if (this.hosts.get(host.id) === host) this.error = "Unable to update Desktop presence.";
+      });
+    }
+  }
+  update(host: Host, state: State) {
+    if (this.hosts.get(host.id) !== host || state.revision <= host.revision) return;
+    host.revision = state.revision;
+    host.owned = state.owned;
+    host.active = state.active;
+    for (const row of this.rows.values()) {
+      const r = row.route;
+      if (r.destination === host.id && (state.halt === r.mapped || !state.owned.includes(r.mapped)))
+        this.release(row);
+    }
+    this.preference(host, state.rules);
+  }
+  active(row: Row) {
+    return !!this.hosts.get(row.route.destination)?.active.includes(row.route.mapped);
   }
   preference(host: Host, rules: Rule[]) {
     if (this.hosts.get(host.id) !== host) return;
@@ -79,7 +106,7 @@ export class Connections {
     const route = row.route;
     const destination = this.hosts.get(route.destination);
     const source = this.hosts.get(route.source);
-    if (!destination || !source || this.rows.get(slot(route)) !== row) return;
+    if (!destination?.owned.includes(route.mapped) || !source || this.rows.get(slot(route)) !== row) return;
     if (row.tunnel && !row.tunnel.stopped) return;
     const problem = conflict(route, [...this.rows.values()].filter(r => r !== row).map(r => r.route));
     if (problem) { this.error = problem; return; }
@@ -92,49 +119,79 @@ export class Connections {
       row.retryAt = Date.now() + ms;
       row.timer = setTimeout(() => { row.retryAt = 0; this.restore(); }, ms);
     };
-    void t.start().then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
+    row.starting = t.start().then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
   }
-  private async save(destination: Host, rules: Rule[]) {
+  async execute(a: Action) {
+    const dest = this.hosts.get(a.destination);
+    if (!dest) throw Error("Destination host offline.");
+    if (a.op === "forward" || a.op === "start") {
+      if (!this.hosts.has(a.source)) throw Error("Source host offline.");
+      const r: Route = { source: a.source, destination: a.destination, port: a.port, mapped: a.mapped, auto: a.auto ?? true };
+      const problem = conflict(r, [...this.rows.values()].map(item => item.route).filter(x => !same(r, x)));
+      if (problem) throw Error(problem);
+    }
+    return dest.command(a);
+  }
+  private async submit(a: Action) {
     if (this.saving) return false;
     this.saving = true;
     this.error = "";
     try {
-      validate(destination.id, rules);
-      await destination.save(rules);
-      this.preference(destination, rules);
+      await this.execute(a);
       return true;
     } catch (e) {
-      this.error = "Couldn’t save the forward: " + String(e);
+      this.error = String(e);
       return false;
     } finally { this.saving = false; }
   }
-  async addRoute(route: Route) {
-    const dest = this.hosts.get(route.destination);
-    const problem = conflict(route, [...this.rows.values()].map(r => r.route));
-    if (!dest || !this.hosts.has(route.source) || problem) {
-      this.error = problem || "One of the hosts is offline.";
-      return false;
-    }
-    const { destination, ...rule } = route;
-    if (!await this.save(dest, [...dest.rules, rule])) return false;
-    const added = this.rows.get(slot(route));
-    if (added && !route.auto) this.connect(added);
-    return true;
+  addRoute(r: Route) {
+    if (this.rows.has(slot(r))) { this.error = "Destination port already configured."; return false; }
+    return this.submit({ ...action("forward", r), auto: r.auto, window: r.window });
   }
-  async setWindow(row: Row, window: Mode) {
-    const host = this.hosts.get(row.route.destination);
-    if (!host || this.rows.get(slot(row.route)) !== row) return;
-    await this.save(host, host.rules.map(r => r.mapped === row.route.mapped ? { ...r, window } : r));
+  setWindow(row: Row, window: Mode) {
+    return this.submit({ ...action("configure", row.route), window });
   }
-  async change(row: Row, action: "auto" | "stop" | "delete") {
-    const { destination, mapped, auto } = row.route;
-    const host = this.hosts.get(destination);
-    if (!host || this.saving || this.rows.get(slot(row.route)) !== row) return;
-    if (action !== "stop" || auto) {
-      const rules = action === "delete" ? host.rules.filter(r => r.mapped !== mapped) :
-        host.rules.map(r => r.mapped === mapped ? { ...r, auto: !auto } : r);
-      if (!await this.save(host, rules)) return;
+  change(row: Row, op: "auto" | "stop" | "delete" | "start") {
+    if (op === "auto") return this.submit({ ...action("configure", row.route), auto: !row.route.auto });
+    return this.submit(action(op === "delete" ? "remove" : op, row.route));
+  }
+  private async perform(host: Host, job: Job): Promise<string> {
+    const q = job.query;
+    if (Date.now() > job.deadline) throw Error("Expired command.");
+    if (q.op === "list_hosts") return JSON.stringify({ current: host.id,
+      hosts: [...this.hosts.values()].map(h => ({ id: h.id, label: h.label, platform: h.platform })) });
+    if (q.op === "list") return JSON.stringify({ forwards: [...this.rows.values()].map(row => ({
+      ...row.route, active: this.active(row), online: this.hosts.has(row.route.destination) })) });
+    if (q.op === "discover") {
+      const source = this.hosts.get(q.source);
+      if (!source) throw Error("Source offline.");
+      return JSON.stringify({ source: q.source, ports: await source.discover() });
     }
-    if (action !== "auto") this.release(row);
+    if (!("destination" in q)) throw Error("Invalid command.");
+    if (!job.owner) return this.execute(q);
+    const row = this.rows.get(q.destination + ":" + q.mapped);
+    if (!row || host.id !== q.destination || !host.owned.includes(q.mapped) ||
+        row.route.source !== q.source || row.route.port !== q.port) throw Error("Listener ownership changed.");
+    if (q.op === "speed_test") {
+      const t = row.tunnel;
+      if (!t?.active || t.busy) throw Error("Tunnel not active or test already running.");
+      await t.test(q.extended);
+      if (!t.measurements || !t.active) throw Error(t.result || "Test interrupted.");
+      return JSON.stringify(t.measurements);
+    }
+    if (q.op !== "start" && q.op !== "forward") throw Error("Invalid transport operation.");
+    this.connect(row);
+    await row.starting;
+    if (!row.tunnel?.active) throw Error(row.tunnel?.status || "Listener not active.");
+    return "active";
+  }
+  async job(host: Host, job: Job) {
+    if (this.hosts.get(host.id) !== host || this.seen.has(job.id)) return;
+    this.seen.add(job.id);
+    if (this.seen.size > 512) this.seen.delete(this.seen.values().next().value!);
+    let result: string | undefined, error: string | undefined;
+    try { result = await this.perform(host, job); }
+    catch (e) { error = String(e).slice(0, 2048); }
+    await host.respond(job.id, result, error).catch(() => {});
   }
 }
