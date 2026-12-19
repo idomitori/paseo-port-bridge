@@ -1,4 +1,4 @@
-# Relay Ports PoC
+# Ports
 
 Windows 127.0.0.1:18080 → Linux 127.0.0.1:18080. No SSH or public URL.
 Install this directory on both trusted daemons (Paseo >=0.21.5). Both host
@@ -9,12 +9,21 @@ Use only trusted hosts and a non-sensitive test service.
 
 ## Usage
 
-Stop the previous tunnel before updating. Reload both plugins: older versions
-use an incompatible wire format. In Relay Ports PoC, confirm both host names
-and IDs, then choose Forward. Stop releases the listener. Closing the panel
-does not stop forwarding. Restart manually after a disconnect.
+Reload both plugins after updating. Open **Ports** on either host. Confirm
+the target (IDs are under **Диагностика**), then use **Подключить** for a
+temporary connection or enable **Автоподключение** to start and remember it.
+**Открыть в браузере** opens the loopback address in the system browser.
 
-Run speed test sends about 60 MiB of random payload, plus framing and ACKs.
+Auto-connect stores only the two server IDs and fixed port in
+`%USERPROFILE%\\.relay-ports-<Windows serverId>.json`. A new install has no
+saved target. When both entries appear, the saved pair connects without
+opening the panel. Failures retry after 2–30 seconds. Closing the panel does
+not disconnect. Disabling auto-connect leaves the current session open;
+**Остановить** closes it and removes the preference. Reconnecting creates
+new TCP connections; in-progress transfers cannot be resumed automatically.
+This requires a running Desktop client, not just the two daemons.
+
+Under **Диагностика**, **Измерить скорость** sends about 60 MiB plus framing and ACKs.
 It measures median DATA-to-ACK latency across five small packets each way,
 then tests windows 1, 4, 8 (2 MiB each) and 16, 32, 64 (8 MiB each).
 The rate is payload divided by elapsed time from first push to last ACK.

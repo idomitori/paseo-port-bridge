@@ -1,5 +1,5 @@
 {
   "id": "relay-ports-poc",
-  "name": "Relay Ports PoC",
+  "name": "Ports",
   "requirements": { "paseo": ">=0.21.5" }
 }

@@ -11,10 +11,18 @@ export const send = defineRpc({
   name: "ports.fast.send", input: z.instanceof(Uint8Array), output: z.boolean(),
 });
 
+const autoTarget = z.string().regex(/^srv_[\w-]{1,128}$/).nullable();
+export const remember = defineRpc({
+  name: "ports.remember",
+  input: z.object({ local: z.string(), target: autoTarget }),
+  output: z.boolean(),
+});
+
 export const control = defineSubscription({
-  name: "ports.control", input: z.object({}),
+  name: "ports.control.v4", input: z.object({}),
   event: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("hello"), id: z.string(), label: z.string(), platform: z.string() }),
+    z.object({ type: z.literal("hello"), id: z.string(), label: z.string(), platform: z.string(), target: autoTarget }),
+    z.object({ type: z.literal("preference"), target: autoTarget }),
     z.object({ type: z.literal("benchmark"), target: z.string() }),
   ]),
 });
