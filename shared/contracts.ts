@@ -7,6 +7,11 @@ const host = z.string().regex(/^srv_[\w-]{1,128}$/);
 const mode = z.union([z.literal("auto"), z.number().int().min(1).max(MAX_WINDOW)]);
 const width = z.union([z.literal(WINDOWS), z.literal(LIMITS)]);
 const rules = z.array(z.object({ source: host, port, mapped: port, auto: z.boolean(), window: mode.optional() })).max(32);
+export const getDistribution = defineRpc({
+  name: "ports.distribution", input: z.object({}),
+  output: z.object({ source: host, version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/), payload: z.string().max(800000) }),
+});
 export const discover = defineRpc({
   name: "ports.discover", input: z.object({}), output: z.array(port),
 });

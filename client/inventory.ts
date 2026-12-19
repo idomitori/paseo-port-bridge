@@ -1,0 +1,31 @@
+import type { PluginHostSummary } from "@getpaseo/plugin/client";
+import type { Host } from "./tunnel";
+
+export type Check = "Not installed" | "Plugins disabled" | "Plugin disabled" |
+  "Installed · not ready" | "Check failed";
+export type Entry = { id: string; label: string; platform?: string; ready: boolean;
+  status: Check | "Ready" | "Offline" | "Connecting" | "Checking…" };
+
+export function checkConfig(config: {
+  pluginsEnabled?: boolean; plugins?: Record<string, { enabled?: boolean }>;
+}): Check {
+  if (config.pluginsEnabled !== true) return "Plugins disabled";
+  if (config.plugins?.["relay-ports-poc"]) return "Installed · not ready";
+  const plugin = config.plugins?.["port-bridge"];
+  if (!plugin) return "Not installed";
+  return plugin.enabled === false ? "Plugin disabled" : "Installed · not ready";
+}
+
+export function inventory(known: readonly PluginHostSummary[], live: Map<string, Host>,
+    checks: Map<string, Check>): Entry[] {
+  const hosts = new Map(known.map(h => [h.serverId, h]));
+  for (const host of live.values()) {
+    if (!hosts.has(host.id)) hosts.set(host.id, { serverId: host.id, label: host.label, status: "online" });
+  }
+  return [...hosts.values()].map(({ serverId: id, label, status }) => {
+    const host = live.get(id);
+    const state = status === "connecting" ? "Connecting" : status !== "online" ? "Offline" :
+      host ? "Ready" : checks.get(id) ?? "Checking…";
+    return { id, label, platform: host?.platform, status: state, ready: state === "Ready" };
+  });
+}

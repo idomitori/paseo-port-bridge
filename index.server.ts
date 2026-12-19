@@ -2,7 +2,8 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
 import { preference } from "./server/preference";
 import { listeners } from "./server/listeners";
-import { control, discover, link, measure, remember, report, send, tune } from "./shared/contracts";
+import { distribution } from "./server/distribution";
+import { getDistribution, control, discover, link, measure, remember, report, send, tune } from "./shared/contracts";
 import type { Rule } from "./shared/routes";
 
 export default function contribute(server: PluginServerContext) {
@@ -15,6 +16,12 @@ export default function contribute(server: PluginServerContext) {
     if (!entry) throw Error("Session closed");
     return entry.channel;
   }
+  server.handle(getDistribution, async (_, { paseo }) => {
+    const { config } = await paseo.config.get();
+    const entry = config.plugins?.["port-bridge"];
+    if (entry?.source !== "directory") throw Error("A local Port Bridge installation is required as the source.");
+    return distribution((await paseo.hosts.list()).self.serverId, entry.path);
+  });
   server.handle(discover, () => listeners());
   server.handle(remember, async ({ local, before, rules }, { paseo }) => {
     if (saving) throw Error("A save is already in progress.");

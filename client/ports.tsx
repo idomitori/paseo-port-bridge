@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { Connections, Row } from "./connections";
 import { Editor } from "./editor";
+import { HostList, useInventory } from "./hosts";
+import type { Package } from "../shared/distribution";
 import { slot } from "../shared/routes";
 import { AUTO_MAX, MAX_WINDOW } from "../shared/window";
 
-type Props = PluginScreenProps & { connections: Connections; hostError(): string };
+type Props = PluginScreenProps & { connections: Connections; hostError(): string; getPackage(): Promise<Package> };
 function volume(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   return bytes < 1048576 ? (bytes / 1024).toFixed(1) + " KiB" : (bytes / 1048576).toFixed(1) + " MiB";
@@ -17,7 +19,7 @@ function explain(message: string, port: number) {
   return message;
 }
 
-export function Ports({ theme, layout, connections: c, hostError }: Props) {
+export function Ports({ theme, layout, connections: c, hostError, getPackage }: Props) {
   const [, update] = useState(0);
   const [adding, setAdding] = useState(false);
   const [expanded, setExpanded] = useState("");
@@ -25,6 +27,9 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
   const [openHere, setOpenHere] = useState("");
   const [width, setWidth] = useState(0);
   const hosts = useHosts();
+  const { entries, refresh } = useInventory(hosts, c);
+  const [showHosts, setShowHosts] = useState(false);
+  const ready = entries.filter(h => h.ready).length;
   useEffect(() => {
     const timer = setInterval(() => update(n => n + 1), 700);
     return () => clearInterval(timer);
@@ -39,7 +44,7 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
   const border = { borderTopWidth: 1, borderTopColor: colors.border };
   const issue = c.error || hostError();
   const label = (id: string) => hosts.find(h => h.serverId === id)?.label || c.labels.get(id) || id;
-  const name = (id: string) => [...c.hosts.keys()].some(k => k !== id && label(k) === label(id))
+  const name = (id: string) => entries.some(h => h.id !== id && label(h.id) === label(id))
     ? label(id) + " · " + id.slice(-5) : label(id);
   function button(title: string, action: () => void, kind: "primary" | "quiet" | "danger" | "normal" = "normal") {
     return <Pressable accessibilityRole="button" disabled={c.saving}
@@ -179,13 +184,17 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
       <View style={{ ...line, flexWrap: "wrap", justifyContent: "space-between" }}>
         <View style={{ gap: 4 }}>
           <Text style={{ ...text, fontSize: theme.fontSize?.xl ?? 21, fontWeight: "700" }}>Port forwarding</Text>
-          <Text style={muted}>{count} of {rows.length} active · Hosts online: {c.hosts.size}</Text>
+          <Text style={muted}>{count} of {rows.length} active · Hosts ready: {ready}/{entries.length}</Text>
         </View>
-        {!adding && button("+ Add forward", () => { c.error = ""; setAdding(true); }, "primary")}
+        <View style={line}>
+          {button(showHosts ? "Hide hosts" : "Hosts", () => setShowHosts(!showHosts))}
+          {!adding && button("+ Add forward", () => { c.error = ""; setAdding(true); }, "primary")}
+        </View>
       </View>
       {!!issue && <Text selectable style={{ ...text, color: colors.statusDanger }}>{issue}</Text>}
-      {c.hosts.size < 2 && <Text style={muted}>Connect two hosts with Port Bridge to forward a port.</Text>}
-      {adding && <Editor c={c} compact={compact} name={name} theme={theme} close={() => setAdding(false)} />}
+      {ready < 2 && <Text style={muted}>Two ready hosts are required. Open Hosts to check or install Port Bridge.</Text>}
+      {showHosts && <HostList entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />}
+      {adding && <Editor c={c} entries={entries} manage={() => setShowHosts(true)} compact={compact} name={name} theme={theme} close={() => setAdding(false)} />}
       <View style={{ borderWidth: 1, borderRadius: 12, borderColor: colors.border, backgroundColor: colors.surface1 }}>
         {!compact && <View style={{ ...line, padding: 14 }}>
           {cells("From", "Port", "To", "Port", true)}

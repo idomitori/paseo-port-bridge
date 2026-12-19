@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import { hostApi, type Host } from "./client/tunnel";
 import { Connections } from "./client/connections";
 import { Ports } from "./client/ports";
-import { control } from "./shared/contracts";
+import { control, getDistribution } from "./shared/contracts";
 
 // Bump for incompatible in-memory contracts. A reloaded host supplies its
 // own tunnel factory so an older sibling cannot pin the old transport code.
@@ -49,7 +49,7 @@ export default function contribute(client: PluginClientContext) {
   watch();
 
   function Screen(props: PluginScreenProps) {
-    return <Ports {...props} connections={registry} hostError={() => error} />;
+    return <Ports {...props} getPackage={() => client.rpc(getDistribution, {})} connections={registry} hostError={() => error} />;
   }
   client.addScreen({ id: "bridge", title: "Port Bridge", Component: Screen });
   client.addSidebarHeaderItem({

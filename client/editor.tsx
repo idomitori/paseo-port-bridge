@@ -2,15 +2,17 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { Connections } from "./connections";
+import type { Entry } from "./inventory";
+import { hostInfo } from "./hosts";
 import { conflict, portNumber, slot } from "../shared/routes";
 
 type Props = {
-  c: Connections; theme: PluginScreenProps["theme"]; compact: boolean;
+  c: Connections; entries: Entry[]; manage(): void; theme: PluginScreenProps["theme"]; compact: boolean;
   close(): void; name(id: string): string;
 };
 
-export function Editor({ c, theme, compact, name, close }: Props) {
-  const hosts = [...c.hosts.values()];
+export function Editor({ c, entries, manage, theme, compact, name, close }: Props) {
+  const hosts = entries.filter(h => h.ready);
   const [source, setSource] = useState("");
   const [destination, setDestination] = useState("");
   const [choose, setChoose] = useState<"source" | "destination" | null>("source");
@@ -20,8 +22,8 @@ export function Editor({ c, theme, compact, name, close }: Props) {
   const [auto, setAuto] = useState(true);
   const [revision, refresh] = useState(0);
   const [discovery, setDiscovery] = useState<{ host: string; ports: number[]; failed?: boolean }>();
-  const from = c.hosts.get(source);
-  const to = c.hosts.get(destination);
+  const from = hosts.some(h => h.id === source) ? c.hosts.get(source) : undefined;
+  const to = hosts.some(h => h.id === destination) ? c.hosts.get(destination) : undefined;
   const color = theme.colors;
   const text = { color: color.foreground, fontSize: theme.fontSize?.base ?? 14 };
   const small = { color: color.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
@@ -47,7 +49,7 @@ export function Editor({ c, theme, compact, name, close }: Props) {
     !from && source ? "The source host is offline." : !to && destination ? "The destination host is offline." :
     from && to && route.port ? conflict(route, routes) : "";
   const ready = !!from && !!to && !!route.port && !problem && !c.saving;
-  const visible = hosts.filter(h => !(choose === "destination" && h.id === source) &&
+  const visible = entries.filter(h => !(choose === "destination" && h.id === source) &&
     (name(h.id) + " " + h.id).toLowerCase().includes(filter.trim().toLowerCase()));
   function pick(id: string) {
     if (choose === "source") {
@@ -99,13 +101,16 @@ export function Editor({ c, theme, compact, name, close }: Props) {
         placeholder={choose === "source" ? "Search source hosts by name or ID" : "Search destination hosts by name or ID"}
         placeholderTextColor={color.foregroundMuted} />
       <ScrollView nestedScrollEnabled style={{ maxHeight: 190 }}>
-        {visible.map(h => <Pressable key={h.id} accessibilityRole="button" onPress={() => pick(h.id)}
+        {visible.map(h => <Pressable key={h.id} accessibilityRole="button" disabled={!h.ready} onPress={() => pick(h.id)}
           style={{ ...row, padding: 9, flexWrap: "wrap" }}>
           <Text style={{ ...text, fontWeight: "600" }}>{name(h.id)}</Text>
-          <Text style={small}>{{ win32: "Windows", darwin: "macOS", linux: "Linux" }[h.platform] ?? h.platform} · {h.id}</Text>
+          <Text style={small}>{hostInfo(h)}</Text>
         </Pressable>)}
-        {!visible.length && <Text style={small}>No matching hosts with Port Bridge.</Text>}
+        {!visible.length && <Text style={small}>No matching hosts.</Text>}
       </ScrollView>
+      {entries.some(h => !h.ready) && <Pressable accessibilityRole="button" onPress={manage}>
+        <Text style={{ ...small, color: color.accent }}>Manage hosts and install Port Bridge</Text>
+      </Pressable>}
     </View>}
     {from && !choose && <View style={{ gap: 8 }}>
       <View style={{ ...row, flexWrap: "wrap" }}>

@@ -25,6 +25,29 @@ disable the old plugin on both hosts before switching, and remove it only
 after checking the new forwards. Port Bridge reads the existing settings
 without rewriting them. Do not run both versions at once.
 
+## Install on another host
+
+Open **Hosts** to see all hosts known to the Paseo app, including offline ones.
+**Ready** means Port Bridge's control subscription is live. A configured plugin
+is not necessarily ready. Status checks use the authenticated SDK, not a port
+scan. Only ready hosts can be selected in **+ Add forward**.
+
+For an online host with plugins enabled and no installation, choose **Install…**.
+Review the source host, destination, version and SHA-256. Select a trusted
+workspace on the destination to confirm, or cancel. The destination needs
+Node.js and the Paseo CLI on PATH. The temporary terminal runs a fixed Node
+receiver, checks the local daemon ID and package digest, writes only the listed
+runtime files to a new `~/.port-bridge-XXXXXX` directory, then runs the CLI to
+install and reload the plugin. No SSH, public registry or project edits are
+needed. The source must be a directory installation. This copies the files
+currently on disk, including local edits. A checksum verifies transfer integrity,
+not the author's identity. Trust the source before installing.
+
+This does not enable plugins globally, replace an installation, or install
+updates automatically. If setup is interrupted, check **Settings → Plugins**
+and refresh before retrying. Offline hosts cannot be inspected. An installed
+host may need a plugin reload before it appears as ready.
+
 ## Usage
 
 Open **Port Bridge** from any participating host. Paseo owns the screen header
