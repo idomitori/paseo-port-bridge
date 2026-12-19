@@ -1,16 +1,18 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
-import { WINDOWS } from "./window";
+import { MAX_WINDOW, LIMITS, WINDOWS } from "./window";
 import { z } from "zod";
 
 const port = z.number().int().min(1).max(65535);
 const host = z.string().regex(/^srv_[\w-]{1,128}$/);
-const rules = z.array(z.object({ source: host, port, mapped: port, auto: z.boolean() })).max(32);
+const mode = z.union([z.literal("auto"), z.number().int().min(1).max(MAX_WINDOW)]);
+const width = z.union([z.literal(WINDOWS), z.literal(LIMITS)]);
+const rules = z.array(z.object({ source: host, port, mapped: port, auto: z.boolean(), window: mode.optional() })).max(32);
 export const discover = defineRpc({
   name: "ports.discover", input: z.object({}), output: z.array(port),
 });
 export const link = defineSubscription({
-  name: "ports.routes.link",
-  input: z.object({ key: z.string().regex(/^[a-f0-9]{32}$/), side: z.enum(["listen", "connect"]), port, peer: host, peerPort: port }),
+  name: "ports.adaptive.link",
+  input: z.object({ key: z.string().regex(/^[a-f0-9]{32}$/), side: z.enum(["listen", "connect"]), port, peer: host, peerPort: port, window: mode }),
   event: z.instanceof(Uint8Array),
 });
 export const send = defineRpc({
@@ -24,23 +26,27 @@ export const remember = defineRpc({
 });
 
 export const control = defineSubscription({
-  name: "ports.control.v5", input: z.object({}),
+  name: "ports.control.v6", input: z.object({}),
   event: z.discriminatedUnion("type", [
     z.object({ type: z.literal("hello"), id: host, label: z.string(), platform: z.string(), rules }),
     z.object({ type: z.literal("preference"), rules }),
-    z.object({ type: z.literal("benchmark"), target: z.string() }),
+    z.object({ type: z.literal("benchmark"), target: z.string(), extended: z.boolean() }),
   ]),
 });
 
 const token = z.string().regex(/^[a-f0-9]{32}$/);
+export const tune = defineRpc({
+  name: "ports.tune", input: z.object({ key: token, window: mode }), output: z.boolean(),
+});
 export const measure = defineRpc({
   name: "ports.window.measure",
-  input: z.object({ key: token, size: z.union([z.literal(32), z.literal(65536)]), width: z.literal(WINDOWS) }),
-  output: z.number().nonnegative(),
+  input: z.object({ key: token, size: z.union([z.literal(32), z.literal(65536)]), width, extended: z.boolean() }),
+  output: z.object({ ms: z.number().nonnegative(), loadedMs: z.number(), peak: z.number() }),
 });
 const timing = z.object({
   ackMs: z.number().nonnegative(),
-  rates: z.array(z.object({ width: z.literal(WINDOWS), kibPerSec: z.number().nonnegative() })).length(WINDOWS.length),
+  rates: z.array(z.object({ width, kibPerSec: z.number().nonnegative(),
+    loadedMs: z.number(), peak: z.number() })).max(WINDOWS.length),
 });
 export const report = defineRpc({
   name: "ports.window.report",

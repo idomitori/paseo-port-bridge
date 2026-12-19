@@ -1,6 +1,7 @@
 import type { Host, Tunnel } from "./tunnel";
 import { conflict, same, slot, validate, type Rule, type Route } from "../shared/routes.ts";
 
+import type { Mode } from "../shared/window";
 type Factory = (destination: Host, source: Host, route: Route) => Tunnel;
 export type Row = {
   route: Route; tunnel?: Tunnel; attempts: number; retryAt: number;
@@ -44,7 +45,14 @@ export class Connections {
         this.rows.delete(id);
       } else {
         if (!next.auto) this.cancel(row);
+        const changed = (row.route.window ?? "auto") !== (next.window ?? "auto");
         row.route = next;
+        if (changed && row.tunnel && !row.tunnel.stopped) {
+          const t = row.tunnel;
+          void t.configure(next.window ?? "auto").catch(e => {
+            if (row.tunnel === t) t.stop("Failed to apply window: " + String(e));
+          });
+        }
       }
     }
     for (const route of incoming) {
@@ -67,13 +75,13 @@ export class Connections {
     row.tunnel = undefined;
     t?.stop();
   }
-  connect(row: Row, test = false) {
+  connect(row: Row, test = false, extended = false) {
     const route = row.route;
     const destination = this.hosts.get(route.destination);
     const source = this.hosts.get(route.source);
     if (!destination || !source || this.rows.get(slot(route)) !== row) return;
     if (row.tunnel && !row.tunnel.stopped) {
-      if (test) void row.tunnel.test();
+      if (test) void row.tunnel.test(extended);
       return;
     }
     const problem = conflict(route, [...this.rows.values()].filter(r => r !== row).map(r => r.route));
@@ -87,7 +95,7 @@ export class Connections {
       row.retryAt = Date.now() + ms;
       row.timer = setTimeout(() => { row.retryAt = 0; this.restore(); }, ms);
     };
-    void t.start(test).then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
+    void t.start(test, extended).then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
   }
   private async save(destination: Host, rules: Rule[]) {
     if (this.saving) return false;
@@ -115,6 +123,11 @@ export class Connections {
     const added = this.rows.get(slot(route));
     if (added && !route.auto) this.connect(added);
     return true;
+  }
+  async setWindow(row: Row, window: Mode) {
+    const host = this.hosts.get(row.route.destination);
+    if (!host || this.rows.get(slot(row.route)) !== row) return;
+    await this.save(host, host.rules.map(r => r.mapped === row.route.mapped ? { ...r, window } : r));
   }
   async change(row: Row, action: "auto" | "stop" | "delete") {
     const { destination, mapped, auto } = row.route;

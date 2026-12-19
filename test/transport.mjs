@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { diagnostics } from "../server/diagnostics.ts";
 import { benchmark } from "../client/benchmark.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { SendWindow, TCP_WINDOW, WINDOWS, blocks } from "../shared/window.ts";
+import { SendWindow, MAX_WINDOW, WINDOWS, blocks } from "../shared/window.ts";
 import { ACK, DATA, PROBE, frame, OPEN, OPEN_DATA, parse } from "../shared/wire.ts";
 
 const host = "127.0.0.1";
@@ -65,7 +65,7 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
   }));
   assert.deepEqual(errors, []);
   assert.ok(reordered);
-  assert.ok(peak > 1 && peak <= TCP_WINDOW);
+  assert.ok(peak > 1 && peak <= MAX_WINDOW);
   const socket = createConnection({ port, host });
   socket.write("ready");
   const [reply] = await once(socket, "data");
@@ -131,15 +131,19 @@ test("benchmark in both directions: no TCP or traffic counters", async t => {
     assert.ok(metrics.rates.every(m => m.kibPerSec > 0));
     assert.throws(() => sender.checkSession("wrong"), /Session changed/);
   }
+  const extended = await benchmark("", (_, size, width, full) => a.sample(size, width, full), () => {}, true);
+  assert.deepEqual(extended.rates.map(r => r.width), [32,64,128,256,"auto"]);
+  assert.equal(extended.rates[3].peak, 256);
+  assert.ok(extended.rates[4].peak >= 16);
   assert.equal(counted, 0);
   assert.deepEqual(errors, []);
 });
 
 test("median and throughput exclude control RPC and small packets", async () => {
   const ms = [500, 300, 100, 400, 200];
-  const result = await benchmark("", async () => ms.shift() ?? 125, () => {});
+  const result = await benchmark("", async () => ({ ms: ms.shift() ?? 125, loadedMs: 0, peak: 0 }), () => {});
   assert.equal(result.ackMs, 300);
-  assert.deepEqual(result.rates, WINDOWS.map(width => ({ width, kibPerSec: blocks(width) * 512 })));
+  assert.deepEqual(result.rates, WINDOWS.map(width => ({ width, kibPerSec: blocks(width) * 512, loadedMs: 0, peak: 0 })));
 });
 
 test("timeout, late ACK, concurrent run and stop", async () => {

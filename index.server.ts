@@ -3,7 +3,7 @@ import { endpoint } from "./server/endpoint";
 import { watchRequest } from "./server/control";
 import { preference } from "./server/preference";
 import { listeners } from "./server/listeners";
-import { control, discover, link, measure, remember, report, send } from "./shared/contracts";
+import { control, discover, link, measure, remember, report, send, tune } from "./shared/contracts";
 import type { Rule } from "./shared/routes";
 
 export default function contribute(server: PluginServerContext) {
@@ -27,7 +27,7 @@ export default function contribute(server: PluginServerContext) {
       const previous = await store.read();
       if (previous.length !== before.length || previous.some((r,i) => {
         const b = before[i]!;
-        return b.source !== r.source || b.port !== r.port || b.mapped !== r.mapped || b.auto !== r.auto;
+        return b.source !== r.source || b.port !== r.port || b.mapped !== r.mapped || b.auto !== r.auto || b.window !== r.window;
       })) throw Error("The list of forwards has changed. Refresh the panel and try again.");
       await store.save(rules);
       for (const [key, { channel, binding }] of sessions) {
@@ -48,10 +48,10 @@ export default function contribute(server: PluginServerContext) {
     const notify = (rules: Rule[]) => push({ type: "preference", rules });
     observers.add(notify);
     const stop = process.platform === "win32" ?
-      watchRequest(self.serverId, target => push({ type: "benchmark", target })) : undefined;
+      watchRequest(self.serverId, (target, extended) => push({ type: "benchmark", target, extended })) : undefined;
     return () => { observers.delete(notify); stop?.(); };
   });
-  server.handle(link, async ({ side, key, port, peer, peerPort }, { push, signal, paseo }) => {
+  server.handle(link, async ({ side, key, port, peer, peerPort, window }, { push, signal, paseo }) => {
     let binding: Rule | undefined;
     if (side === "listen") {
       const { self } = await paseo.hosts.list();
@@ -62,7 +62,7 @@ export default function contribute(server: PluginServerContext) {
     if (sessions.has(key) || sessions.size >= 64) throw Error("Session limit");
     if (binding && [...sessions.values()].some(s => s.binding?.mapped === port))
       throw Error("Another session is active");
-    const channel = endpoint(side, Buffer.from(key, "hex"), push, port);
+    const channel = endpoint(side, Buffer.from(key, "hex"), push, port, window);
     sessions.set(key, { channel, binding });
     const cleanup = () => {
       if (sessions.get(key)?.channel === channel) sessions.delete(key);
@@ -79,7 +79,17 @@ export default function contribute(server: PluginServerContext) {
     }
   });
   server.handle(send, bytes => get(Buffer.from(bytes.subarray(0, 16)).toString("hex")).receive(bytes));
-  server.handle(measure, ({ key, size, width }) => get(key).sample(size, width));
+  server.handle(tune, ({ key, window }) => { get(key).configure(window); return true; });
+  let testing = false;
+  server.handle(measure, async ({ key, size, width, extended }) => {
+    if (testing) throw Error("Another speed test is running on this host.");
+    testing = true;
+    try {
+      const result = await get(key).sample(size, width, extended);
+      if (extended) console.log("[ports] limit", width, JSON.stringify(result));
+      return result;
+    } finally { testing = false; }
+  });
   server.handle(report, ({ key, download, upload }) => {
     get(key);
     console.log("[ports] diagnostic", JSON.stringify({ download, upload }));

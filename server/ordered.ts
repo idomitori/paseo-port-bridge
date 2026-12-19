@@ -1,5 +1,5 @@
 import type { Socket } from "node:net";
-import { TCP_WINDOW } from "../shared/window.ts";
+import { MAX_WINDOW } from "../shared/window.ts";
 
 // Socket.write preserves call order. Each RPC completes on its own write
 // callback, so the sender cannot fill the receiver with unlimited data.
@@ -11,7 +11,7 @@ export function orderedWriter(socket: Socket) {
     waiting.clear();
   });
   return (seq: number, data: Uint8Array) => {
-    if (seq < next || seq >= next + TCP_WINDOW || waiting.has(seq))
+    if (seq < next || seq >= next + MAX_WINDOW || waiting.has(seq))
       throw Error("Invalid TCP sequence");
     return new Promise<void>(done => {
       waiting.set(seq, { data, done });

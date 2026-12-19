@@ -3,7 +3,8 @@ import { benchmark, type Sample } from "./benchmark";
 import { pipe } from "./pipe";
 import { sessionKey } from "./web";
 import type { Route, Rule } from "../shared/routes";
-import { discover, link, measure, remember, report, send } from "../shared/contracts";
+import type { Mode } from "../shared/window";
+import { discover, link, measure, remember, report, send, tune } from "../shared/contracts";
 import { DATA, FIN, OPEN, RESET } from "../shared/wire";
 
 type Results = Awaited<ReturnType<typeof benchmark>>;
@@ -12,6 +13,7 @@ export type Host = {
   rules: Rule[];
   save(rules: Rule[]): Promise<boolean>;
   discover(): Promise<number[]>;
+  configure(key: string, window: Mode): Promise<boolean>;
   sample: Sample;
   write(bytes: Uint8Array): Promise<boolean>;
   open(key: string, route: Route, receive: (b: Uint8Array) => void, fail: (e: unknown) => void):
@@ -25,11 +27,12 @@ export function hostApi(client: PluginClientContext,
     ...identity,
     save: rules => client.rpc(remember, { local: identity.id, before: host.rules, rules }),
     discover: () => client.rpc(discover, {}),
-    sample: (key, size, width) => client.rpc(measure, { key, size, width }),
+    configure: (key, window) => client.rpc(tune, { key, window }),
+    sample: (key, size, width, extended) => client.rpc(measure, { key, size, width, extended }),
     write: bytes => client.rpc(send, bytes),
     open: (key, route, receive, fail) => client.subscribe(link, identity.id === route.destination ?
-      { side: "listen", key, port: route.mapped, peer: route.source, peerPort: route.port } :
-      { side: "connect", key, port: route.port, peer: route.destination, peerPort: route.mapped }, receive, {
+      { side: "listen", key, window: route.window ?? "auto", port: route.mapped, peer: route.source, peerPort: route.port } :
+      { side: "connect", key, window: route.window ?? "auto", port: route.port, peer: route.destination, peerPort: route.mapped }, receive, {
       onClosed: ({ error }) => fail(error ?? Error("Subscription closed")),
     }),
     log: (key, download, upload) => client.rpc(report, { key, download, upload }),
@@ -81,7 +84,12 @@ export class Tunnel {
     for (const close of this.release.splice(0)) close();
     this.onStop?.();
   }
-  async start(test: boolean) {
+  async configure(window: Mode) {
+    this.route.window = window;
+    if (this.active) await Promise.all([this.local.configure(this.key, window), this.remote.configure(this.key, window)]);
+  }
+  async start(test: boolean, extended = false) {
+    const initial = this.route.window;
     const fail = (e: unknown) => this.stop(String(e));
     try {
       const key = sessionKey();
@@ -96,17 +104,18 @@ export class Tunnel {
       }
       this.status = "Connected";
       this.active = true;
-      if (test) await this.test();
+      if (initial !== this.route.window) await this.configure(this.route.window ?? "auto");
+      if (test) await this.test(extended);
     } catch (e) { fail(e); }
   }
-  async test() {
+  async test(extended = false) {
     if (!this.active || this.busy) return;
     this.busy = true;
     this.measurements = undefined;
     const run = (label: string, host: Host) => benchmark(this.key, host.sample, step => {
       if (!this.active) throw Error("Stopped");
       this.result = label + " · " + step;
-    });
+    }, extended);
     try {
       const download = await run("Download", this.remote);
       const upload = await run("Upload", this.local);

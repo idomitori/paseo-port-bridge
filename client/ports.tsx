@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import type { Connections, Row } from "./connections";
 import { Editor } from "./editor";
 import { slot } from "../shared/routes";
-import { TCP_WINDOW } from "../shared/window";
+import { AUTO_MAX, MAX_WINDOW } from "../shared/window";
 
 type Props = PluginScreenProps & { connections: Connections; hostError(): string };
 function volume(bytes: number) {
@@ -126,17 +126,40 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
       </Text>}
       {show && <View style={{ backgroundColor: colors.surface0, borderRadius: 8, padding: 12, gap: 12 }}>
         <Text selectable style={muted}>{name(route.source)} · {route.source}{"\n"}{name(route.destination)} · {route.destination}</Text>
+        <Text style={{ ...text, fontWeight: "600" }}>Transfer window</Text>
+        <View style={{ ...line, flexWrap: "wrap" }}>
+          {(["auto", 8, 16, 32, 64, 128, MAX_WINDOW] as const).map(mode => {
+            const selected = (route.window ?? "auto") === mode;
+            return <Pressable key={mode} accessibilityRole="radio" accessibilityState={{checked: selected}}
+              disabled={selected || c.saving || !dest || !!t?.busy}
+              onPress={() => void c.setWindow(row, mode)}
+              style={{ borderRadius: 7, paddingVertical: 8, paddingHorizontal: 12,
+                backgroundColor: selected ? colors.accent : colors.surface2 }}>
+              <Text style={{ ...text, color: selected ? colors.accentForeground : colors.foreground }}>
+                {mode === "auto" ? "Auto" : mode}
+              </Text>
+            </Pressable>;
+          })}
+        </View>
+        <Text style={muted}>{typeof route.window === "number" ?
+          "Fixed: up to " + volume(route.window * 65536) + " per stream in each direction. Larger windows can increase latency." :
+          "Auto adjusts between 8 and " + AUTO_MAX + " blocks per stream as load and latency change."}</Text>
         {metrics && active && <>
           <Text style={text}>ACK ↓ {metrics.download.ackMs} ms · ↑ {metrics.upload.ackMs} ms</Text>
-          {[["Window", "↓ KiB/s", "↑ KiB/s"], ...metrics.download.rates.map((m, i) =>
-            [String(m.width), String(m.kibPerSec), String(metrics.upload.rates[i]?.kibPerSec)])].map(cells =>
+          {!!metrics.download.rates[0]?.loadedMs && <Text style={muted}>Values in parentheses: median small-message ACK under load (ms).</Text>}
+          {[["Window", "↓ KiB/s", "↑ KiB/s"], ...metrics.download.rates.map((m, i) => {
+            const format = (r: typeof m) => r.kibPerSec.toLocaleString("en-US") +
+              (r.loadedMs ? " (" + r.loadedMs + ")" : "");
+            return [m.width === "auto" ? "Auto" : String(m.width), format(m), format(metrics.upload.rates[i]!)];
+          })].map(cells =>
             <View key={cells[0]} style={line}>{cells.map((v, i) =>
               <Text key={i} style={{ ...text, flex: 1, textAlign: i ? "right" : "left",
-                fontWeight: cells[0] === String(TCP_WINDOW) ? "700" : "400" }}>{v}</Text>)}</View>)}
+                fontWeight: cells[0] === (typeof route.window === "number" ? String(route.window) : "Auto") ? "700" : "400" }}>{v}</Text>)}</View>)}
         </>}
         {active && !!t.result && <Text style={muted}>{t.result}</Text>}
         <View style={{ ...line, flexWrap: "wrap" }}>
           {active && !t.busy && button("Run speed test · 60 MiB", () => void t.test())}
+          {active && !t.busy && button("Test limits · 320 MiB", () => void t.test(true))}
           {dest && (confirm !== id ? button("Delete", () => setConfirm(id), "danger") : <>
             {button("Cancel", () => setConfirm(""))}
             {button("Delete forward?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}

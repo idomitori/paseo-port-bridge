@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/transport.mjs test/restore.mjs"
+    "test": "node --experimental-strip-types --test test/transport.mjs test/restore.mjs test/window.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.21.5",

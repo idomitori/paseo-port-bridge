@@ -1,4 +1,5 @@
-export type Rule = { source: string; port: number; mapped: number; auto: boolean };
+import { MAX_WINDOW, type Mode } from "./window.ts";
+export type Rule = { source: string; port: number; mapped: number; auto: boolean; window?: Mode };
 export type Route = Rule & { destination: string };
 
 export const validHost = (s: unknown): s is string =>
@@ -16,6 +17,9 @@ export function validate(dest: string, rules: Rule[]) {
     if (!r || !validHost(r.source) || r.source === dest || typeof r.auto !== "boolean")
       throw Error("Choose two different hosts.");
     if (!validPort(r.port) || !validPort(r.mapped)) throw Error("Enter a port between 1 and 65535.");
+    if (r.window !== undefined && r.window !== "auto" &&
+        (!Number.isInteger(r.window) || r.window < 1 || r.window > MAX_WINDOW))
+      throw Error("Invalid transfer window.");
     if (ports.has(r.mapped)) throw Error("A forward already uses this destination port.");
     ports.add(r.mapped);
   }

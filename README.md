@@ -35,6 +35,17 @@ and disables auto. **More → Delete** removes it after confirmation.
 Closing the screen does not stop forwarding. Reconnect does not restore
 in-flight TCP transfers. Use a single Desktop window for this prototype.
 
+## Transfer window
+
+**More → Transfer window** applies per forward to both directions without
+restarting the tunnel. It is separate from auto-connect. Existing rows default
+to Auto. Each stream starts at 16 blocks. When the stream fills its window,
+stable median ACKs allow doubling up to 128; a sustained delay increase halves
+the window (floor 8) and pauses growth for two rounds. Fixed choices range
+from 8 to 256 blocks. The sender shares 1024 outbound slots across live TCP
+streams (64 MiB of payload at full blocks, not a process memory limit).
+Diagnostics have their own bounded sender, outside this TCP budget.
+
 ## Diagnostics
 
 **More → Run speed test** sends about 60 MiB plus framing and ACKs.
@@ -42,17 +53,21 @@ Five small samples give median ACK per direction; windows 1, 4 and 8
 transfer 2 MiB each, 16, 32 and 64 transfer 8 MiB each. Rates use elapsed
 time from first push to last ACK. Probes do not reach the service. They
 are not raw network ping or capacity. The source logs aggregate timings.
+**More → Test limits** transfers 32 MiB for each of 32, 64, 128, 256 and Auto
+in both directions (320 MiB total). A separate 32-byte message every 32
+blocks measures median ACK latency under load. This is a short synthetic
+test, not a measurement of a specific website. Neither test changes settings.
 The Windows one-shot .relay-ports-benchmark request accepts the Windows and
 source server IDs (ASCII, separated by a space) for an existing 18080:18080
 row only. A matching request less than 60 seconds old starts that row if
-necessary and runs a test. It leaves the tunnel open until stopped.
+necessary and runs a test. Append a third word, `limits`, for the extended test.
+It leaves the tunnel open until stopped.
 
 ## Transport and tests
 
 Host entries share a registry in the Desktop JS realm, not a documented
 cross-host SDK guarantee. Each entry uses only its own host's RPC and
 subscriptions. Each tunnel uses a random session key, not isolation from
-other trusted plugins. TCP permits 16 ordered blocks of up to 64 KiB in
-flight per direction per connection, 24 connections per tunnel and a 120s
+other trusted plugins. TCP uses ordered blocks of up to 64 KiB, 24 connections per tunnel and a 120s
 idle timeout. OPEN may carry initial data within 15 ms. Use this folder's
 devDependencies for npm run typecheck. npm test requires Node 22.18+.

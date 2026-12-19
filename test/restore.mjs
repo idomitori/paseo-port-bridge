@@ -112,6 +112,13 @@ test("independent rows, manual unknown port, reverse, remap, duplicate and delet
   assert.equal(c.rows.size, 2);
   assert.ok(sessions[1].stopped && sessions[0].active && sessions[2].active);
   const row = c.rows.get("srv_win:18080");
+  const applied = [];
+  row.tunnel.configure = async mode => applied.push(mode);
+  await c.setWindow(row, 64);
+  assert.equal(local.rules[0].window, 64);
+  await c.setWindow(row, "auto");
+  assert.deepEqual(applied, [64, "auto"]);
+  assert.equal(row.tunnel, sessions[0]);
   await c.change(row, "auto");
   assert.ok(row.tunnel.active);
   local.save = async () => { throw Error("disk"); };
