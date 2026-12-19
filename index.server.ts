@@ -5,7 +5,8 @@ import { listeners } from "./server/listeners";
 import { distribution } from "./server/distribution";
 import { registerAgents } from "./server/agents";
 import { Coordinator } from "./server/coordinator";
-import { getDistribution, control, discover, link, measure, command, presence, reply, report, send, tune } from "./shared/contracts";
+import { getDistribution, control, discover, link, measure, command, presence, reply, report,
+  send, tune, overview, mobileDiscover, mobileCommand } from "./shared/contracts";
 import type { Rule } from "./shared/routes";
 
 export default function contribute(server: PluginServerContext) {
@@ -30,12 +31,26 @@ export default function contribute(server: PluginServerContext) {
     return distribution((await paseo.hosts.list()).self.serverId, entry.path);
   });
   server.handle(discover, () => listeners());
+  // A phone can reach a Desktop through the selected daemon. Do not join
+  // the transport registry here, even when the phone knows both hosts.
+  const lifetime = new AbortController();
+  server.handle(overview, async () =>
+    JSON.parse(await hub.request({ op: "list", overview: true }, lifetime.signal)));
+  server.handle(mobileDiscover, async ({ source }) =>
+    JSON.parse(await hub.request({ op: "discover", source }, lifetime.signal)).ports);
+  server.handle(mobileCommand, async input => {
+    const result = JSON.parse(await hub.request(input, lifetime.signal));
+    if (result.destination !== input.destination || result.mapped !== input.mapped ||
+        ((input.op === "forward" || input.op === "start") && !result.active))
+      throw Error("Unexpected Desktop response. Refresh before retrying.");
+    return true;
+  });
   server.handle(presence, ({ client, peers }) => { hub.peers(client, peers); return true; });
   server.handle(reply, ({ client, id, result, error }) => hub.reply(client, id, result, error));
   server.handle(command, async (input, { paseo }) => {
     const { self } = await paseo.hosts.list();
     if (input.destination !== self.serverId) throw Error("Wrong destination.");
-    return hub.command(input, preference(self.serverId), new AbortController().signal);
+    return hub.command(input, preference(self.serverId), lifetime.signal);
   });
   server.handle(control, async ({ client }, { paseo, push, signal }) => {
     const { self } = await paseo.hosts.list();
@@ -103,5 +118,5 @@ export default function contribute(server: PluginServerContext) {
     console.log("[port-bridge] diagnostic", JSON.stringify({ download, upload }));
     return true;
   });
-  return () => { hub.dispose(); for (const { channel } of sessions.values()) channel.stop(); };
+  return () => { lifetime.abort(); hub.dispose(); for (const { channel } of sessions.values()) channel.stop(); };
 }

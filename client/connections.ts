@@ -1,25 +1,17 @@
 import type { Host, Tunnel } from "./tunnel";
-import { action, type Action, type State, type Job } from "../shared/actions.ts";
+import { type Action, type State, type Job, type Overview } from "../shared/actions.ts";
 import { conflict, same, slot, type Rule, type Route } from "../shared/routes.ts";
 
-import type { Mode } from "../shared/window";
+import { RoutePanel, type Row } from "./panel.ts";
+export type { Row } from "./panel";
 type Factory = (destination: Host, source: Host, route: Route) => Tunnel;
-export type Row = {
-  route: Route; tunnel?: Tunnel; attempts: number; retryAt: number;
-  timer?: ReturnType<typeof setTimeout>; starting?: Promise<void>;
-};
 
-// Entries share the same Desktop realm. A destination + port has one owner.
-// Keep rows when a host goes offline; never reuse an old host's RPC closures.
-export class Connections {
+// Only Desktop entries join the shared registry and open tunnels.
+export class Connections extends RoutePanel {
   hosts = new Map<string, Host>();
-  labels = new Map<string, string>();
-  rows = new Map<string, Row>();
-  saving = false;
-  error = "";
   private seen = new Set<string>();
   private create: Factory;
-  constructor(create: Factory) { this.create = create; }
+  constructor(create: Factory) { super(); this.create = create; }
 
   add(host: Host) {
     const old = this.hosts.get(host.id);
@@ -132,34 +124,24 @@ export class Connections {
     }
     return dest.command(a);
   }
-  private async submit(a: Action) {
-    if (this.saving) return false;
-    this.saving = true;
-    this.error = "";
-    try {
-      await this.execute(a);
-      return true;
-    } catch (e) {
-      this.error = String(e);
-      return false;
-    } finally { this.saving = false; }
-  }
-  addRoute(r: Route) {
-    if (this.rows.has(slot(r))) { this.error = "Destination port already configured."; return false; }
-    return this.submit({ ...action("forward", r), auto: r.auto, window: r.window });
-  }
-  setWindow(row: Row, window: Mode) {
-    return this.submit({ ...action("configure", row.route), window });
-  }
-  change(row: Row, op: "auto" | "stop" | "delete" | "start") {
-    if (op === "auto") return this.submit({ ...action("configure", row.route), auto: !row.route.auto });
-    return this.submit(action(op === "delete" ? "remove" : op, row.route));
+  private overview(): Overview {
+    return {
+      hosts: [...this.hosts.values()].map(({ id, label, platform }) => ({ id, label, platform })),
+      forwards: [...this.rows.values()].map(row => {
+        const t = row.tunnel;
+        return { route: row.route, active: this.active(row), stats: t?.active ? t.stats() : undefined,
+          retryMs: row.retryAt ? Math.max(0, row.retryAt - Date.now()) : undefined,
+          starting: !!t && !t.active && !t.stopped,
+          error: t?.stopped && t.status ? t.status.slice(0, 512) : undefined };
+      }),
+    };
   }
   private async perform(host: Host, job: Job): Promise<string> {
     const q = job.query;
     if (Date.now() > job.deadline) throw Error("Expired command.");
     if (q.op === "list_hosts") return JSON.stringify({ current: host.id,
       hosts: [...this.hosts.values()].map(h => ({ id: h.id, label: h.label, platform: h.platform })) });
+    if (q.op === "list" && q.overview) return JSON.stringify(this.overview());
     if (q.op === "list") return JSON.stringify({ forwards: [...this.rows.values()].map(row => ({
       ...row.route, active: this.active(row), online: this.hosts.has(row.route.destination) })) });
     if (q.op === "discover") {

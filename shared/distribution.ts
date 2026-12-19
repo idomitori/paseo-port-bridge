@@ -5,6 +5,7 @@ export const runtimeFiles = [
   "index.client.tsx", "index.server.ts",
   "client/benchmark.ts", "client/connections.ts", "client/editor.tsx",
   "client/hosts.tsx", "client/install.ts", "client/inventory.ts", "client/pipe.ts",
+  "client/panel.ts", "client/mobile.ts", "client/mobile-screen.tsx",
   "client/ports.tsx", "client/tunnel.ts", "client/web.ts",
   "server/agents.ts", "server/coordinator.ts", "server/budget.ts", "server/diagnostics.ts", "server/distribution.ts",
   "server/endpoint.ts", "server/listeners.ts", "server/ordered.ts", "server/preference.ts",

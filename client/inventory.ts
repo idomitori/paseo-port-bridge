@@ -1,5 +1,5 @@
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
-import type { Host } from "./tunnel";
+import type { PanelHost } from "./panel";
 
 export type Check = "Not installed" | "Plugins disabled" | "Plugin disabled" |
   "Installed · not ready" | "Check failed";
@@ -16,7 +16,7 @@ export function checkConfig(config: {
   return plugin.enabled === false ? "Plugin disabled" : "Installed · not ready";
 }
 
-export function inventory(known: readonly PluginHostSummary[], live: Map<string, Host>,
+export function inventory(known: readonly PluginHostSummary[], live: ReadonlyMap<string, PanelHost>,
     checks: Map<string, Check>): Entry[] {
   const hosts = new Map(known.map(h => [h.serverId, h]));
   for (const host of live.values()) {

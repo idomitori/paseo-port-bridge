@@ -3,11 +3,11 @@ import { useSettings, getPaseoClient, type PluginHostSummary, type PluginScreenP
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Package } from "../shared/distribution";
-import type { Connections } from "./connections";
+import type { RoutePanel } from "./panel";
 import { checkConfig, inventory, type Check, type Entry } from "./inventory";
 import { install } from "./install";
 
-export function useInventory(hosts: readonly PluginHostSummary[], c: Connections) {
+export function useInventory(hosts: readonly PluginHostSummary[], c: RoutePanel) {
   const [revision, refresh] = useState(0);
   const [checks, setChecks] = useState(new Map<string, Check>());
   const pending = JSON.stringify(hosts.filter(h => h.status === "online" && !c.hosts.has(h.serverId))

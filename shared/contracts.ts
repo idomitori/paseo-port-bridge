@@ -7,7 +7,8 @@ const port = z.number().int().min(1).max(65535);
 const host = z.string().regex(/^srv_[\w-]{1,128}$/);
 const mode = z.union([z.literal("auto"), z.number().int().min(1).max(MAX_WINDOW)]);
 const width = z.union([z.literal(WINDOWS), z.literal(LIMITS)]);
-const rules = z.array(z.object({ source: host, port, mapped: port, auto: z.boolean(), window: mode.optional() })).max(32);
+const rule = z.object({ source: host, port, mapped: port, auto: z.boolean(), window: mode.optional() });
+const rules = z.array(rule).max(32);
 export const permissions = defineSettings({
   id: "agent-access", scope: "host", version: 1,
   schema: z.object({ access: z.enum(["off", "read", "manage"]).default("read") }),
@@ -34,7 +35,7 @@ const action = z.object({
   source: host, destination: host, mapped: port, port, auto: z.boolean().optional(),
   window: mode.optional(), extended: z.boolean().optional(),
 });
-const query = z.union([action, z.object({ op: z.enum(["list_hosts", "list"]) }),
+const query = z.union([action, z.object({ op: z.enum(["list_hosts", "list"]), overview: z.boolean().optional() }),
   z.object({ op: z.literal("discover"), source: host })]);
 const state = { rules, owned: z.array(port), active: z.array(port),
   revision: z.number().int(), halt: port.optional() };
@@ -45,6 +46,27 @@ export const control = defineSubscription({
     z.object({ type: z.literal("state"), ...state }),
     z.object({ type: z.literal("job"), id: z.string(), query, owner: z.boolean(), deadline: z.number() }),
   ]),
+});
+// Native controllers never register for Desktop election or receive stream keys.
+const count = z.number().int().nonnegative();
+export const overview = defineRpc({
+  name: "ports.mobile.overview", input: z.object({}),
+  output: z.object({
+    hosts: z.array(z.object({ id: host, label: z.string(), platform: z.string() })).max(256),
+    forwards: z.array(z.object({
+      route: rule.extend({ destination: host }), active: z.boolean(),
+      stats: z.object({ count, up: count, down: count }).optional(),
+      retryMs: count.optional(), error: z.string().max(512).optional(), starting: z.boolean().optional(),
+    })).max(8192),
+  }),
+});
+export const mobileDiscover = defineRpc({
+  name: "ports.mobile.discover", input: z.object({ source: host }), output: z.array(port),
+});
+export const mobileCommand = defineRpc({
+  name: "ports.mobile.command",
+  input: action.omit({ extended: true }).extend({ op: z.enum(["forward", "start", "stop", "remove", "configure"]) }),
+  output: z.boolean(),
 });
 export const presence = defineRpc({
   name: "ports.peers", input: z.object({ client: token, peers: z.array(host).max(256) }), output: z.boolean(),

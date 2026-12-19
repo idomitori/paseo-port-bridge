@@ -5,15 +5,27 @@ import { hostApi, type Host } from "./client/tunnel";
 import { sessionKey } from "./client/web";
 import { Connections } from "./client/connections";
 import { Ports } from "./client/ports";
+import { MobileScreen } from "./client/mobile-screen";
 import { control, getDistribution } from "./shared/contracts";
 
 // Bump for incompatible in-memory contracts. A reloaded host supplies its
 // own tunnel factory so an older sibling cannot pin the old transport code.
-const scope = globalThis as typeof globalThis & { __portBridgeV2?: Connections };
+const scope = globalThis as typeof globalThis & { __portBridgeV3?: Connections };
 
 export default function contribute(client: PluginClientContext) {
-  if (Platform.OS !== "web") return () => {};
-  const registry = scope.__portBridgeV2 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
+  function register(Component: (props: PluginScreenProps) => React.ReactElement) {
+    client.addScreen({ id: "bridge", title: "Port Bridge", Component });
+    client.addSidebarHeaderItem({
+      id: "bridge", title: "Port Bridge", Component: ({ currentScreen, openScreen }: PluginSidebarItemProps) =>
+        <SidebarRow icon="Cable" active={currentScreen?.screenId === "bridge"}
+          onPress={() => openScreen({ screenId: "bridge" })} />,
+    });
+  }
+  if (Platform.OS !== "web") {
+    register(props => <MobileScreen key={props.host.id} {...props} client={client} />);
+    return () => {};
+  }
+  const registry = scope.__portBridgeV3 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
   let self: Host | undefined;
   let error = "";
   let disposed = false;
@@ -52,17 +64,12 @@ export default function contribute(client: PluginClientContext) {
   function Screen(props: PluginScreenProps) {
     return <Ports {...props} getPackage={() => client.rpc(getDistribution, {})} connections={registry} hostError={() => error} />;
   }
-  client.addScreen({ id: "bridge", title: "Port Bridge", Component: Screen });
-  client.addSidebarHeaderItem({
-    id: "bridge", title: "Port Bridge", Component: ({ currentScreen, openScreen }: PluginSidebarItemProps) =>
-      <SidebarRow icon="Cable" active={currentScreen?.screenId === "bridge"}
-        onPress={() => openScreen({ screenId: "bridge" })} />,
-  });
+  register(Screen);
   return () => {
     disposed = true;
     clearTimeout(reconnect);
     unregister();
     sub?.();
-    if (!registry.hosts.size && scope.__portBridgeV2 === registry) delete scope.__portBridgeV2;
+    if (!registry.hosts.size && scope.__portBridgeV3 === registry) delete scope.__portBridgeV3;
   };
 }

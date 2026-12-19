@@ -87,6 +87,32 @@ the owner. If that window disconnects, another eligible window can restore
 auto-connect routes. A manually started route is not automatically restarted.
 Use matching plugin versions on both hosts.
 
+## Mobile controller (iOS and Android)
+
+Open Port Bridge on a phone and select a trusted host that is also connected
+in Paseo Desktop. That host relays control requests through a connected Desktop
+window. The phone needs a connection to only that host, not to both endpoints.
+Use the same plugin version on all participating daemons.
+
+The list reflects the hosts visible to Desktop, not the phone's connection list.
+You can create, map, start, stop, configure and delete forwards. A live Desktop
+window is required. The controller refreshes about every five seconds when
+open and after commands. A lost connection clears stale status and triggers
+read-only retries. A command with a lost reply may already have applied.
+No phone becomes a TCP relay or the owner of a listener. Installation, agent
+permissions and synthetic transfers stay in the Desktop UI.
+
+Only use this with trusted daemons and clients: authenticated plugin clients
+on a participating host can control routes across the Desktop's connected
+hosts. Agent tool grants are separate from interactive plugin access.
+
+The displayed loopback address belongs to the **destination**, not the phone.
+Paseo's [browser](https://paseo.sh/docs/browser) runs on Desktop.
+The [plugin API](https://paseo.sh/docs/reference/plugins) exposes
+`navigation.openBrowser` only in Electron. Native `DocumentFrame` accepts
+local file URLs and disables scripts and navigation. There is no interactive
+mobile HTTP preview or public URL fallback.
+
 ## Agent tools
 
 In **Port Bridge → Hosts → Agent access**, choose the agent's host in the

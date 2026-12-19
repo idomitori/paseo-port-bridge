@@ -1,13 +1,13 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import type { Connections } from "./connections";
+import type { RoutePanel } from "./panel";
 import type { Entry } from "./inventory";
 import { hostInfo } from "./hosts";
 import { conflict, portNumber, slot } from "../shared/routes";
 
 type Props = {
-  c: Connections; entries: Entry[]; manage(): void; theme: PluginScreenProps["theme"]; compact: boolean;
+  c: RoutePanel; entries: Entry[]; manage?(): void; theme: PluginScreenProps["theme"]; compact: boolean;
   close(): void; name(id: string): string;
 };
 
@@ -29,7 +29,7 @@ export function Editor({ c, entries, manage, theme, compact, name, close }: Prop
   const small = { color: color.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
   const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 };
   const box = { borderWidth: 1, borderColor: color.border, borderRadius: 7,
-    backgroundColor: color.surface0, paddingHorizontal: 10, paddingVertical: 9, minHeight: 40 };
+    backgroundColor: color.surface0, paddingHorizontal: 10, paddingVertical: 9, minHeight: compact ? 44 : 40 };
   useEffect(() => {
     let alive = true;
     setDiscovery(undefined);
@@ -74,7 +74,7 @@ export function Editor({ c, entries, manage, theme, compact, name, close }: Prop
   }
   function portField(out: boolean) {
     const label = out ? "Map to port" : "Port";
-    return <View style={{ flex: 1, minWidth: out ? 120 : 85, gap: 6 }}>
+    return <View style={{ flex: 1, minWidth: out ? 110 : 85, gap: 6 }}>
       <Text style={small}>{label}</Text>
       <TextInput style={{ ...box, ...text }} accessibilityLabel={label} keyboardType="numeric"
         placeholder={out ? (route.port ? String(route.port) : "Same port") : "e.g. 3000"}
@@ -100,15 +100,15 @@ export function Editor({ c, entries, manage, theme, compact, name, close }: Prop
       <TextInput style={{ ...box, ...text }} value={filter} onChangeText={setFilter}
         placeholder={choose === "source" ? "Search source hosts by name or ID" : "Search destination hosts by name or ID"}
         placeholderTextColor={color.foregroundMuted} />
-      <ScrollView nestedScrollEnabled style={{ maxHeight: 190 }}>
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 190 }}>
         {visible.map(h => <Pressable key={h.id} accessibilityRole="button" disabled={!h.ready} onPress={() => pick(h.id)}
-          style={{ ...row, padding: 9, flexWrap: "wrap" }}>
+          style={{ ...row, padding: 9, flexWrap: "wrap", minHeight: compact ? 44 : 36 }}>
           <Text style={{ ...text, fontWeight: "600" }}>{name(h.id)}</Text>
           <Text style={small}>{hostInfo(h)}</Text>
         </Pressable>)}
         {!visible.length && <Text style={small}>No matching hosts.</Text>}
       </ScrollView>
-      {entries.some(h => !h.ready) && <Pressable accessibilityRole="button" onPress={manage}>
+      {manage && entries.some(h => !h.ready) && <Pressable accessibilityRole="button" onPress={manage}>
         <Text style={{ ...small, color: color.accent }}>Manage hosts and install Port Bridge</Text>
       </Pressable>}
     </View>}
@@ -121,10 +121,10 @@ export function Editor({ c, entries, manage, theme, compact, name, close }: Prop
           <Text style={{ ...small, color: color.accent }}>Refresh</Text>
         </Pressable>
       </View>
-      {!!matches.length && <ScrollView nestedScrollEnabled style={{ maxHeight: 116 }}
+      {!!matches.length && <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 116 }}
         contentContainerStyle={{ ...row, flexWrap: "wrap" }}>
         {matches.map(n => <Pressable key={n} accessibilityRole="button" onPress={() => setPort(String(n))}
-          style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6,
+          style={{ paddingHorizontal: 10, paddingVertical: compact ? 12 : 6, borderRadius: 6,
             backgroundColor: route.port === n ? color.accent : color.surface2 }}>
           <Text style={{ ...text, color: route.port === n ? color.accentForeground : color.foreground }}>{n}</Text>
         </Pressable>)}

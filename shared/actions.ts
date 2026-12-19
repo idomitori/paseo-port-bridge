@@ -8,7 +8,12 @@ export type Action = {
   source: string; port: number;
   auto?: boolean; window?: Mode; extended?: boolean;
 };
-export type Query = Action | { op: "list" | "list_hosts" } | { op: "discover"; source: string };
+export type Query = Action | { op: "list" | "list_hosts"; overview?: boolean } | { op: "discover"; source: string };
+export type Traffic = { count: number; up: number; down: number };
+export type Overview = {
+  hosts: { id: string; label: string; platform: string }[];
+  forwards: { route: Route; active: boolean; stats?: Traffic; retryMs?: number; error?: string; starting?: boolean }[];
+};
 export type State = { rules: Rule[]; owned: number[]; active: number[]; revision: number; halt?: number };
 export type Job = { type: "job"; id: string; owner: boolean; query: Query; deadline: number };
 export type Update = Job | ({ type: "state" } & State);
