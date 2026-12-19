@@ -1,16 +1,18 @@
 import type { PluginClientContext, PluginScreenProps, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Platform } from "react-native";
-import { hostApi, Tunnel, type Host } from "./client/tunnel";
+import { hostApi, type Host } from "./client/tunnel";
 import { Connections } from "./client/connections";
 import { Ports } from "./client/ports";
 import { control } from "./shared/contracts";
 
-const scope = globalThis as typeof globalThis & { __relayPortsV6?: Connections };
+// Bump for incompatible in-memory contracts. A reloaded host supplies its
+// own tunnel factory so an older sibling cannot pin the old transport code.
+const scope = globalThis as typeof globalThis & { __relayPortsV7?: Connections };
 
 export default function contribute(client: PluginClientContext) {
   if (Platform.OS !== "web") return () => {};
-  const registry = scope.__relayPortsV6 ??= new Connections((l, r, rule) => new Tunnel(l, r, rule));
+  const registry = scope.__relayPortsV7 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
   let self: Host | undefined;
   let error = "";
   let disposed = false;
@@ -69,6 +71,6 @@ export default function contribute(client: PluginClientContext) {
     clearTimeout(reconnect);
     unregister();
     sub?.();
-    if (!registry.hosts.size && scope.__relayPortsV6 === registry) delete scope.__relayPortsV6;
+    if (!registry.hosts.size && scope.__relayPortsV7 === registry) delete scope.__relayPortsV7;
   };
 }

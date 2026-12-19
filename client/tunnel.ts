@@ -11,6 +11,7 @@ type Results = Awaited<ReturnType<typeof benchmark>>;
 export type Host = {
   id: string; label: string; platform: string;
   rules: Rule[];
+  createTunnel(local: Host, remote: Host, route: Route): Tunnel;
   save(rules: Rule[]): Promise<boolean>;
   discover(): Promise<number[]>;
   configure(key: string, window: Mode): Promise<boolean>;
@@ -25,6 +26,7 @@ export function hostApi(client: PluginClientContext,
   identity: Pick<Host, "id" | "label" | "platform" | "rules">): Host {
   const host: Host = {
     ...identity,
+    createTunnel: (local, remote, route) => new Tunnel(local, remote, route),
     save: rules => client.rpc(remember, { local: identity.id, before: host.rules, rules }),
     discover: () => client.rpc(discover, {}),
     configure: (key, window) => client.rpc(tune, { key, window }),
