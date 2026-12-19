@@ -2,17 +2,25 @@ import type { PluginClientContext, PluginScreenProps, PluginSidebarItemProps } f
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useState, useEffect } from "react";
 import { View, Text, Pressable } from "react-native";
-import { link, send } from "./shared/contracts";
+import { benchmark, type Sample } from "./client/benchmark";
+import { DATA, FIN, OPEN, RESET } from "./shared/wire";
+import { link, measure, report, send } from "./shared/contracts";
 import { pipe } from "./client/pipe";
 import { sessionKey } from "./client/web";
 
 type Host = PluginScreenProps["host"];
 type Endpoint = {
+  sample: Sample;
   write(bytes: Uint8Array): Promise<boolean>;
   open(key: string, receive: (b: Uint8Array) => void, fail: (e: unknown) => void): Promise<void>;
   release(): void;
 };
-type Offer = { host: Host; connect(local: Endpoint): void; stop(reason: string): void };
+type Offer = {
+  test?: () => Promise<void>;
+  busy: boolean;
+  result: string;
+  stats(): string;
+  host: Host; connect(local: Endpoint): void; stop(reason: string): void };
 
 // Experimental: host-specific plugin entries must share a Desktop JS realm.
 // Share only the selected tunnel, never the host SDK or arbitrary RPC access.
@@ -24,6 +32,7 @@ export default function contribute(client: PluginClientContext) {
   function endpoint(side: "listen" | "connect"): Endpoint {
     let sub: ReturnType<typeof client.subscribe> | undefined;
     return {
+      sample: (key, size) => client.rpc(measure, { key, size }),
       write: bytes => client.rpc(send, bytes),
       async open(key, receive, fail) {
         sub = client.subscribe(link, { side, key }, receive, {
@@ -38,8 +47,22 @@ export default function contribute(client: PluginClientContext) {
     if (scope.__relayPortsPoc) return;
     const remote = endpoint("connect");
     let local: Endpoint | undefined;
+    const connections = new Map<number, number>();
+    const totals = [0, 0] as [number, number];
+    const observe = (direction: 0 | 1) => (id: number, op: number, size: number) => {
+      if (op === DATA) totals[direction] += size;
+      if (op === OPEN) connections.set(id, 0);
+      if (op === RESET) connections.delete(id);
+      if (op === FIN && connections.has(id)) {
+        const mask = connections.get(id)! | (1 << direction);
+        if (mask === 3) connections.delete(id);
+        else connections.set(id, mask);
+      }
+    };
     const current: Offer = {
-      host,
+      host, busy: false, result: "",
+      stats: () => "TCP: " + connections.size + "   ↓ " + (totals[0] / 1024).toFixed(1) +
+        " KiB   ↑ " + (totals[1] / 1024).toFixed(1) + " KiB",
       stop(reason) {
         if (owned !== current) return;
         delete scope.__relayPortsPoc;
@@ -56,14 +79,37 @@ export default function contribute(client: PluginClientContext) {
         void (async () => {
           const key = sessionKey();
           const hex = Array.from(key, n => n.toString(16).padStart(2, "0")).join("");
-          await remote.open(hex, pipe(key, windows.write, remote.write, fail), fail);
+          await remote.open(hex, pipe(key, windows.write, remote.write, fail, observe(0)), fail);
           if (owned !== current) return;
-          await windows.open(hex, pipe(key, remote.write, windows.write, fail), fail);
-          if (owned === current) status = "Active: 127.0.0.1:18080";
+          await windows.open(hex, pipe(key, remote.write, windows.write, fail, observe(1)), fail);
+          if (owned !== current) return;
+          status = "Active: 127.0.0.1:18080";
+          current.test = async () => {
+            if (current.busy || owned !== current) return;
+            current.busy = true;
+            const run = (label: string, side: Endpoint) =>
+              benchmark(hex, side.sample, n => {
+                if (owned !== current) throw Error("Stopped");
+                current.result = label + " " + n + "/13";
+              });
+            try {
+              const download = await run("Download", remote);
+              const upload = await run("Upload", windows);
+              const line = (m: typeof download) => m.kibPerSec + " KiB/s · ACK " + m.ackMs + " ms";
+              current.result = "↓ " + line(download) + "\n↑ " + line(upload);
+              await client.rpc(report, { key: hex, download, upload }).catch(() => {
+                current.result += "\nLinux log unavailable";
+              });
+            } catch (e) {
+              current.result = "Test failed: " + String(e);
+            } finally {
+              current.busy = false;
+            }
+          };
         })().catch(fail);
       },
     };
-    status = "Switch to the Windows host in this screen";
+    status = "Use the host picker at the top of this screen → Windows";
     owned = scope.__relayPortsPoc = current;
   }
   function Screen({ host, theme }: PluginScreenProps) {
@@ -92,6 +138,7 @@ export default function contribute(client: PluginClientContext) {
           const local = endpoint("listen");
           status = "Connecting…";
           current.connect({
+            sample: local.sample,
             write: local.write,
             async open(...args) {
               await local.open(...args);
@@ -104,6 +151,11 @@ export default function contribute(client: PluginClientContext) {
             },
           });
         })}
+      {current?.test && <>
+        <Text style={{ color }}>{current.stats()}</Text>
+        <Text selectable style={{ color }}>{current.result || "Single stream · 512 KiB each way"}</Text>
+        {!current.busy && button("Run speed test", () => void current.test?.())}
+      </>}
       {current && button("Stop", () => current.stop("Stopped"))}
     </View>;
   }

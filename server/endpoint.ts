@@ -1,11 +1,13 @@
 import { createServer, createConnection, type Socket } from "node:net";
-import { ACK, DATA, FIN, OPEN, RESET, frame, parse } from "../shared/wire.ts";
+import { ACK, DATA, FIN, OPEN, PROBE, RESET, frame, parse } from "../shared/wire.ts";
+import { diagnostics } from "./diagnostics.ts";
 
 const host = "127.0.0.1";
 type Peer = { socket: Socket; waiting: boolean; reset: boolean; pump(): void };
 
 export function endpoint(side: "listen" | "connect", key: Uint8Array,
   push: (bytes: Uint8Array) => Promise<void>, port = 18080) {
+  const probes = diagnostics(key, push);
   const peers = new Map<number, Peer>();
   let next = 0, closed = false;
   function attach(id: number, socket: Socket) {
@@ -35,11 +37,12 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
   }
 
   const listener = side === "listen" ? createServer({ allowHalfOpen: true }, socket => {
-    if (closed || peers.size >= 24) return socket.destroy();
+    if (closed || peers.size >= 24 || next >= PROBE - 1) return socket.destroy();
     attach(++next, socket);
   }) : undefined;
   function stop() {
     closed = true;
+    probes.stop();
     listener?.close();
     for (const { socket } of peers.values()) socket.destroy();
     peers.clear();
@@ -58,6 +61,10 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
   async function receive(bytes: Uint8Array) {
     if (closed) throw Error("Session closed");
     const { id, op, data } = parse(key, bytes);
+    if (id >= PROBE) {
+      probes.receive(id, op);
+      return true;
+    }
     const peer = peers.get(id);
     if (op === OPEN) {
       if (side !== "connect" || peer || peers.size >= 24) throw Error("Unexpected connection");
@@ -79,5 +86,8 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
     }
     return true;
   }
-  return { start, receive, stop, address: () => listener?.address() };
+  function checkSession(token: string) {
+    if (closed || Buffer.from(key).toString("hex") !== token) throw Error("Session changed");
+  }
+  return { start, receive, stop, checkSession, sample: probes.sample, address: () => listener?.address() };
 }

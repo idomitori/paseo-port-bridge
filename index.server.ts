@@ -1,6 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
-import { link, send } from "./shared/contracts";
+import { link, measure, report, send } from "./shared/contracts";
 
 export default function contribute(server: PluginServerContext) {
   let active: ReturnType<typeof endpoint> | undefined;
@@ -26,6 +26,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(send, bytes => {
     if (!active) throw Error("No active session");
     return active.receive(bytes);
+  });
+  server.handle(measure, ({ key, size }) => {
+    if (!active) throw Error("No active session");
+    active.checkSession(key);
+    return active.sample(size);
+  });
+  server.handle(report, ({ key, download, upload }) => {
+    if (!active) throw Error("No active session");
+    active.checkSession(key);
+    console.log("[ports] diagnostic", JSON.stringify({ download, upload }));
+    return true;
   });
   return () => active?.stop();
 }

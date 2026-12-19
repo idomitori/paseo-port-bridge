@@ -1,5 +1,6 @@
 // A random 16-byte session capability, operation, and big-endian connection id.
 export const OPEN = 1, DATA = 2, FIN = 3, RESET = 4, ACK = 5;
+export const PROBE = 0x80000000;
 export const HEADER = 21;
 export function frame(key: Uint8Array, op: number, id: number, data?: Uint8Array) {
   const bytes = new Uint8Array(HEADER + (data?.length ?? 0));

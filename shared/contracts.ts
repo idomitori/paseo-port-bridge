@@ -9,3 +9,18 @@ export const link = defineSubscription({
 export const send = defineRpc({
   name: "ports.send", input: z.instanceof(Uint8Array), output: z.boolean(),
 });
+
+const token = z.string().regex(/^[a-f0-9]{32}$/);
+export const measure = defineRpc({
+  name: "ports.measure",
+  input: z.object({ key: token, size: z.union([z.literal(32), z.literal(65536)]) }),
+  output: z.number().nonnegative(),
+});
+const timing = z.object({
+  ackMs: z.number().nonnegative(), kibPerSec: z.number().nonnegative(),
+});
+export const report = defineRpc({
+  name: "ports.report",
+  input: z.object({ key: token, download: timing, upload: timing }),
+  output: z.boolean(),
+});

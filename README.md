@@ -37,6 +37,18 @@ The bridge preserves order per connection and acknowledges data after the
 opposite socket write. Limit: 24 connections, 120s idle timeout. One chunk
 in flight per direction per socket favors bounded memory over throughput.
 
+## Diagnostics
+
+Update both hosts to this build. With the tunnel active, press **Run speed test**
+on either host. Five 32-byte samples per direction give median DATA-to-ACK
+latency. Eight sequential 64 KiB samples per direction give estimated single-stream
+KiB/s (512 KiB divided by summed ACK times). This includes Desktop and RPC
+processing, not control RPC gaps. It is not ICMP ping, HTTP TTFB or raw Relay
+capacity. Synthetic frames never reach the test site or the TCP counters.
+The panel counts observed TCP payload bytes and open streams since Start.
+Linux plugin logs receive only the aggregate numbers. A timeout ends the test;
+Stop ends both the test and the tunnel.
+
 ## Development
 
 Separate SDK version from the parent project. With this folder's devDependencies

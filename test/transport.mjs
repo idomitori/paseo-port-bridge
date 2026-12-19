@@ -5,7 +5,9 @@ import { createServer, createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { endpoint } from "../server/endpoint.ts";
 import { pipe } from "../client/pipe.ts";
-import { frame, OPEN } from "../shared/wire.ts";
+import { diagnostics } from "../server/diagnostics.ts";
+import { benchmark } from "../client/benchmark.ts";
+import { ACK, PROBE, frame, OPEN } from "../shared/wire.ts";
 
 const host = "127.0.0.1";
 test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeout: 8000 }, async t => {
@@ -46,4 +48,46 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
   local.stop();
   await closed;
   assert.equal(local.address(), null);
+});
+
+test("benchmark in both directions: no TCP or traffic counters", async t => {
+  const key = randomBytes(16);
+  const errors = [];
+  let counted = 0;
+  const observe = () => counted++;
+  const fail = e => errors.push(e);
+  const a = endpoint("connect", key, async b => ab(b));
+  const b = endpoint("listen", key, async b => ba(b), 0);
+  const ab = pipe(key, b.receive, a.receive, fail, observe);
+  const ba = pipe(key, a.receive, b.receive, fail, observe);
+  t.after(() => { a.stop(); b.stop(); });
+  for (const sender of [a, b]) {
+    const sizes = [];
+    const metrics = await benchmark(key.toString("hex"), async (hex, size) => {
+      sender.checkSession(hex);
+      sizes.push(size);
+      return sender.sample(size);
+    }, () => {});
+    assert.deepEqual(sizes, [...Array(5).fill(32), ...Array(8).fill(65536)]);
+    assert.ok(metrics.kibPerSec > 0);
+    assert.throws(() => sender.checkSession("wrong"), /Session changed/);
+  }
+  assert.equal(counted, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("median and throughput exclude control RPC and small packets", async () => {
+  const ms = [500, 300, 100, 400, 200];
+  const result = await benchmark("", async () => ms.shift() ?? 125, () => {});
+  assert.deepEqual(result, { ackMs: 300, kibPerSec: 512 });
+});
+
+test("timeout, late ACK, concurrent run and stop", async () => {
+  const probe = diagnostics(randomBytes(16), async () => {}, 30);
+  await assert.rejects(probe.sample(32), /timeout/);
+  const next = probe.sample(32);
+  probe.receive(PROBE + 1, ACK);
+  await assert.rejects(probe.sample(32), /already running/);
+  probe.stop();
+  await assert.rejects(next, /stopped/);
 });
