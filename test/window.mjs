@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SendWindow, AUTO_MAX } from "../shared/window.ts";
+import { benchmark } from "../client/benchmark.ts";
 import { Budget } from "../server/budget.ts";
 import { validate } from "../shared/routes.ts";
 
@@ -41,6 +42,17 @@ test("reducing the window preserves outstanding data and fixed settings", () => 
   for (const window of [-1, 0, 257, 3.2, "64"]) {
     assert.throws(() => validate("srv_win", [{source:"srv_linux", port:80, mapped:3000, auto:true, window}]));
   }
+});
+
+test("extended test can run Auto first without reordering the results table", async () => {
+  const calls = [];
+  const metrics = await benchmark("", async (_, size, width, extended) => {
+    if (extended) calls.push(width);
+    return { ms: 1000, loadedMs: 200, peak: 64 };
+  }, () => {}, true, true);
+  assert.deepEqual(calls, ["auto",32,64,128,256]);
+  assert.deepEqual(metrics.rates.map(r => r.width), [32,64,128,256,"auto"]);
+  assert.ok(metrics.rates.every(r => r.kibPerSec === 32768));
 });
 
 test("budget releases blocked readers in FIFO order and skips closed sockets", async () => {

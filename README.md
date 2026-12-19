@@ -54,7 +54,8 @@ transfer 2 MiB each, 16, 32 and 64 transfer 8 MiB each. Rates use elapsed
 time from first push to last ACK. Probes do not reach the service. They
 are not raw network ping or capacity. The source logs aggregate timings.
 **More → Test limits** transfers 32 MiB for each of 32, 64, 128, 256 and Auto
-in both directions (320 MiB total). A separate 32-byte message every 32
+in both directions (320 MiB total). Auto runs first and last on alternate
+runs of the same tunnel to check for order effects. A separate 32-byte message every 32
 blocks measures median ACK latency under load. This is a short synthetic
 test, not a measurement of a specific website. Neither test changes settings.
 The Windows one-shot .relay-ports-benchmark request accepts the Windows and

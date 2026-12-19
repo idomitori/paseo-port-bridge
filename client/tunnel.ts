@@ -48,6 +48,7 @@ export class Tunnel {
   private totals: [number, number] = [0, 0];
   private release: Array<() => void> = [];
   private key = "";
+  private autoFirst = true;
   active = false;
   stopped = false;
   busy = false;
@@ -112,10 +113,12 @@ export class Tunnel {
     if (!this.active || this.busy) return;
     this.busy = true;
     this.measurements = undefined;
+    const autoFirst = this.autoFirst;
+    if (extended) this.autoFirst = !autoFirst;
     const run = (label: string, host: Host) => benchmark(this.key, host.sample, step => {
       if (!this.active) throw Error("Stopped");
       this.result = label + " · " + step;
-    }, extended);
+    }, extended, autoFirst);
     try {
       const download = await run("Download", this.remote);
       const upload = await run("Upload", this.local);
