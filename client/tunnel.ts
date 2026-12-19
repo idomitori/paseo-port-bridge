@@ -50,7 +50,7 @@ export class Tunnel {
   busy = false;
   result = "";
   measurements?: { download: Results; upload: Results };
-  status = "Подключение…";
+  status = "Connecting…";
   onStop?: () => void;
 
   constructor(local: Host, remote: Host, route: Route) {
@@ -94,7 +94,7 @@ export class Tunnel {
         await sub.ready;
         if (this.stopped) return;
       }
-      this.status = "Подключено";
+      this.status = "Connected";
       this.active = true;
       if (test) await this.test();
     } catch (e) { fail(e); }
@@ -108,14 +108,14 @@ export class Tunnel {
       this.result = label + " · " + step;
     });
     try {
-      const download = await run("Скачивание", this.remote);
-      const upload = await run("Отдача", this.local);
+      const download = await run("Download", this.remote);
+      const upload = await run("Upload", this.local);
       this.measurements = { download, upload };
       this.result = "";
       await this.remote.log(this.key, download, upload).catch(() => {
-        this.result += "Не удалось записать результат в лог хоста";
+        this.result += "Couldn’t log the results on the source host.";
       });
-    } catch (e) { this.result = "Ошибка теста: " + String(e); }
+    } catch (e) { this.result = "Speed test failed: " + String(e); }
     finally { this.busy = false; }
   }
 }

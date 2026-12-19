@@ -99,7 +99,7 @@ export class Connections {
       this.preference(destination, rules);
       return true;
     } catch (e) {
-      this.error = "Не удалось сохранить: " + String(e);
+      this.error = "Couldn’t save the forward: " + String(e);
       return false;
     } finally { this.saving = false; }
   }
@@ -107,7 +107,7 @@ export class Connections {
     const dest = this.hosts.get(route.destination);
     const problem = conflict(route, [...this.rows.values()].map(r => r.route));
     if (!dest || !this.hosts.has(route.source) || problem) {
-      this.error = problem || "Один из хостов недоступен.";
+      this.error = problem || "One of the hosts is offline.";
       return false;
     }
     const { destination, ...rule } = route;

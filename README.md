@@ -10,9 +10,9 @@ process on the destination can access its forwarded ports.
 ## Usage
 
 Open **Ports** from any participating host. Paseo owns the screen header
-and host picker; they do not choose either endpoint. Choose **+ Добавить
-проброс**. Select the host running the service, enter its TCP port, choose
-where to listen, and optionally enter a different destination port. With
+and host picker; they do not choose either endpoint. Choose **+ Add forward**. Select the host running the service, enter its TCP port, choose
+where to listen, and optionally enter a different port in **Map to port**.
+Select **Forward port** to start. With
 just two hosts the other endpoint is preselected. A blank port maps 1:1.
 
 The source picker reads IPv4 loopback/wildcard listening ports on demand
@@ -29,15 +29,15 @@ is not rewritten until a change is saved. The same source can feed multiple
 ports. Destination port collisions and routing through another configured
 forward are rejected. Only TCP over 127.0.0.1, not UDP or IPv6.
 
-**Авто** restores a row after startup/disconnect with a 2–30 s backoff.
-Disabling it leaves the current tunnel up. **Стоп** closes only that row
-and disables auto. **Ещё → Удалить** removes it after confirmation.
+**Auto** restores a row after startup/disconnect with a 2–30 s backoff.
+Disabling it leaves the current tunnel up. **Stop** closes only that row
+and disables auto. **More → Delete** removes it after confirmation.
 Closing the screen does not stop forwarding. Reconnect does not restore
 in-flight TCP transfers. Use a single Desktop window for this prototype.
 
 ## Diagnostics
 
-**Ещё → Тест скорости** sends about 60 MiB plus framing and ACKs.
+**More → Run speed test** sends about 60 MiB plus framing and ACKs.
 Five small samples give median ACK per direction; windows 1, 4 and 8
 transfer 2 MiB each, 16, 32 and 64 transfer 8 MiB each. Rates use elapsed
 time from first push to last ACK. Probes do not reach the service. They

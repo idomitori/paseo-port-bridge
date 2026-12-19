@@ -18,7 +18,7 @@ export default function contribute(server: PluginServerContext) {
   }
   server.handle(discover, () => listeners());
   server.handle(remember, async ({ local, before, rules }, { paseo }) => {
-    if (saving) throw Error("Сохранение уже выполняется");
+    if (saving) throw Error("A save is already in progress.");
     saving = true;
     try {
       const { self } = await paseo.hosts.list();
@@ -28,7 +28,7 @@ export default function contribute(server: PluginServerContext) {
       if (previous.length !== before.length || previous.some((r,i) => {
         const b = before[i]!;
         return b.source !== r.source || b.port !== r.port || b.mapped !== r.mapped || b.auto !== r.auto;
-      })) throw Error("Список изменился. Обновите панель.");
+      })) throw Error("The list of forwards has changed. Refresh the panel and try again.");
       await store.save(rules);
       for (const [key, { channel, binding }] of sessions) {
         if (binding && !rules.some(r => r.mapped === binding.mapped &&
@@ -57,7 +57,7 @@ export default function contribute(server: PluginServerContext) {
       const { self } = await paseo.hosts.list();
       binding = (await preference(self.serverId).read()).find(r =>
         r.source === peer && r.port === peerPort && r.mapped === port);
-      if (!binding) throw Error("Маршрут не сохранён на хосте назначения.");
+      if (!binding) throw Error("This forward hasn’t been saved on the destination host.");
     }
     if (sessions.has(key) || sessions.size >= 64) throw Error("Session limit");
     if (binding && [...sessions.values()].some(s => s.binding?.mapped === port))

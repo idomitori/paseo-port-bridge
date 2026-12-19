@@ -35,7 +35,7 @@ export default function contribute(client: PluginClientContext) {
       if (disposed || closed) return;
       closed = true;
       unregister();
-      error = String(reason ?? "Нет связи с хостом");
+      error = String(reason ?? "Host disconnected");
       reconnect = setTimeout(watch, 5000);
     }
     try {

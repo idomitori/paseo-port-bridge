@@ -8,12 +8,12 @@ import { TCP_WINDOW } from "../shared/window";
 
 type Props = PluginScreenProps & { connections: Connections; hostError(): string };
 function volume(bytes: number) {
-  if (bytes < 1024) return bytes + " Б";
-  return bytes < 1048576 ? (bytes / 1024).toFixed(1) + " КиБ" : (bytes / 1048576).toFixed(1) + " МиБ";
+  if (bytes < 1024) return bytes + " B";
+  return bytes < 1048576 ? (bytes / 1024).toFixed(1) + " KiB" : (bytes / 1048576).toFixed(1) + " MiB";
 }
 function explain(message: string, port: number) {
-  if (/EADDRINUSE/i.test(message)) return "Порт " + port + " занят на хосте назначения. Выберите другой порт.";
-  if (/another session/i.test(message)) return "Этот порт уже используется в другом окне Paseo.";
+  if (/EADDRINUSE/i.test(message)) return "Port " + port + " is in use on the destination host. Choose another port.";
+  if (/another session/i.test(message)) return "Another Paseo window is already using this port.";
   return message;
 }
 
@@ -57,13 +57,13 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
     const numberStyle = { ...(header ? muted : text), width: 63 };
     return <View style={{ ...line, flex: compact ? undefined : 1, flexDirection: compact ? "column" : "row", alignItems: "stretch" }}>
       <View style={{ ...line, flex: compact ? undefined : 1 }}>
-        {compact && <Text style={{ ...muted, width: 60 }}>Откуда</Text>}
+        {compact && <Text style={{ ...muted, width: 60 }}>From</Text>}
         <Text style={hostStyle} numberOfLines={1} selectable>{source}</Text>
         <Text style={numberStyle} selectable>{port}</Text>
       </View>
       {!compact && <Text style={{ ...muted, width: 18 }}>{header ? "" : "→"}</Text>}
       <View style={{ ...line, flex: compact ? undefined : 1 }}>
-        {compact && <Text style={{ ...muted, width: 60 }}>Куда</Text>}
+        {compact && <Text style={{ ...muted, width: 60 }}>To</Text>}
         <Text style={hostStyle} numberOfLines={1} selectable>{destination}</Text>
         <Text style={numberStyle} selectable>{mapped}</Text>
       </View>
@@ -80,8 +80,8 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
     const stats = t?.stats();
     const address = "127.0.0.1:" + route.mapped;
     const retry = row.retryAt ? Math.max(1, Math.ceil((row.retryAt - Date.now()) / 1000)) : 0;
-    const state = active ? "Активен" : !online ? "Нет связи" : running ? "Запуск…" :
-      retry ? "Повтор " + retry + " с" : t?.status ? "Ошибка" : "Выкл.";
+    const state = active ? "Active" : !online ? "Offline" : running ? "Starting…" :
+      retry ? "Retry in " + retry + "s" : t?.status ? "Error" : "Stopped";
     const tone = active ? colors.statusSuccess : running || retry || !online ? colors.statusWarning :
       t?.status ? colors.statusDanger : colors.foregroundMuted;
     const show = expanded === id;
@@ -93,11 +93,11 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
             <View style={{ backgroundColor: tone, borderRadius: 5, width: 7, height: 7 }} />
             <Text style={{ ...muted, color: tone }}>{state}</Text>
           </View>
-          <Pressable accessibilityRole="switch" accessibilityLabel={"Автоподключение " + address}
+          <Pressable accessibilityRole="switch" accessibilityLabel={"Auto-connect " + address}
             accessibilityState={{checked: route.auto, disabled: !dest || c.saving}}
             disabled={!dest || c.saving} onPress={() => void c.change(row, "auto")}
             style={{ ...line, opacity: dest ? 1 : 0.45, paddingVertical: 6, width: compact ? 86 : 44 }}>
-            {compact && <Text style={muted}>Авто</Text>}
+            {compact && <Text style={muted}>Auto</Text>}
             <View style={{ backgroundColor: route.auto ? colors.accent : colors.border, padding: 3,
               width: 34, borderRadius: 12, alignItems: route.auto ? "flex-end" : "flex-start" }}>
               <View style={{ width: 14, height: 14, borderRadius: 8,
@@ -105,9 +105,9 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
             </View>
           </Pressable>
           <View style={{ ...line, marginLeft: "auto", gap: 3 }}>
-            {online && (running || retry ? button("Стоп", () => void c.change(row, "stop"))
-              : button("Запустить", () => c.connect(row), "primary"))}
-            {button(show ? "Скрыть" : "Ещё", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet")}
+            {online && (running || retry ? button("Stop", () => void c.change(row, "stop"))
+              : button("Start", () => c.connect(row), "primary"))}
+            {button(show ? "Less" : "More", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet")}
           </View>
         </View>
       </View>
@@ -115,10 +115,10 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
         {dest?.platform === "win32" && [...c.hosts.values()].filter(h => h.platform === "win32").length === 1 ?
           <Pressable accessibilityRole="link" onPress={() => {
             void openExternalUrl("http://" + address + "/").catch(() => {
-              c.error = "Откройте " + address + " на хосте назначения.";
+              c.error = "Open " + address + " on the destination host.";
             });
           }}><Text style={{ ...muted, color: colors.accent }}>{address} ↗</Text></Pressable> :
-          <Text selectable style={muted}>{address} на {name(route.destination)}</Text>}
+          <Text selectable style={muted}>{address} on {name(route.destination)}</Text>}
         {stats && <Text style={muted}>TCP: {stats.count}    ↓ {volume(stats.down)}    ↑ {volume(stats.up)}</Text>}
       </View>}
       {t?.stopped && !!t.status && <Text selectable style={{ ...muted, color: colors.statusWarning }}>
@@ -127,8 +127,8 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
       {show && <View style={{ backgroundColor: colors.surface0, borderRadius: 8, padding: 12, gap: 12 }}>
         <Text selectable style={muted}>{name(route.source)} · {route.source}{"\n"}{name(route.destination)} · {route.destination}</Text>
         {metrics && active && <>
-          <Text style={text}>ACK ↓ {metrics.download.ackMs} мс · ↑ {metrics.upload.ackMs} мс</Text>
-          {[["Окно", "↓ КиБ/с", "↑ КиБ/с"], ...metrics.download.rates.map((m, i) =>
+          <Text style={text}>ACK ↓ {metrics.download.ackMs} ms · ↑ {metrics.upload.ackMs} ms</Text>
+          {[["Window", "↓ KiB/s", "↑ KiB/s"], ...metrics.download.rates.map((m, i) =>
             [String(m.width), String(m.kibPerSec), String(metrics.upload.rates[i]?.kibPerSec)])].map(cells =>
             <View key={cells[0]} style={line}>{cells.map((v, i) =>
               <Text key={i} style={{ ...text, flex: 1, textAlign: i ? "right" : "left",
@@ -136,10 +136,10 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
         </>}
         {active && !!t.result && <Text style={muted}>{t.result}</Text>}
         <View style={{ ...line, flexWrap: "wrap" }}>
-          {active && !t.busy && button("Тест скорости · 60 МиБ", () => void t.test())}
-          {dest && (confirm !== id ? button("Удалить", () => setConfirm(id), "danger") : <>
-            {button("Отмена", () => setConfirm(""))}
-            {button("Удалить проброс?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}
+          {active && !t.busy && button("Run speed test · 60 MiB", () => void t.test())}
+          {dest && (confirm !== id ? button("Delete", () => setConfirm(id), "danger") : <>
+            {button("Cancel", () => setConfirm(""))}
+            {button("Delete forward?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}
           </>)}
         </View>
       </View>}
@@ -150,27 +150,27 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
     <View style={{ width: "100%", maxWidth: 1320, gap: 14 }}>
       <View style={{ ...line, flexWrap: "wrap", justifyContent: "space-between" }}>
         <View style={{ gap: 4 }}>
-          <Text style={{ ...text, fontSize: theme.fontSize?.xl ?? 21, fontWeight: "700" }}>Проброс портов</Text>
-          <Text style={muted}>Активно: {count} из {rows.length} · Хостов онлайн: {c.hosts.size}</Text>
+          <Text style={{ ...text, fontSize: theme.fontSize?.xl ?? 21, fontWeight: "700" }}>Port forwarding</Text>
+          <Text style={muted}>{count} of {rows.length} active · Hosts online: {c.hosts.size}</Text>
         </View>
-        {!adding && button("+ Добавить проброс", () => { c.error = ""; setAdding(true); }, "primary")}
+        {!adding && button("+ Add forward", () => { c.error = ""; setAdding(true); }, "primary")}
       </View>
       {!!issue && <Text selectable style={{ ...text, color: colors.statusDanger }}>{issue}</Text>}
-      {c.hosts.size < 2 && <Text style={muted}>Для проброса нужны два подключённых хоста с плагином Ports.</Text>}
+      {c.hosts.size < 2 && <Text style={muted}>Connect two hosts with the Ports plugin to forward a port.</Text>}
       {adding && <Editor c={c} compact={compact} name={name} theme={theme} close={() => setAdding(false)} />}
       <View style={{ borderWidth: 1, borderRadius: 12, borderColor: colors.border, backgroundColor: colors.surface1 }}>
         {!compact && <View style={{ ...line, padding: 14 }}>
-          {cells("Откуда", "Порт", "Куда", "Порт", true)}
+          {cells("From", "Port", "To", "Port", true)}
           <View style={{ ...line, width: 307 }}>
-            <Text style={{ ...muted, width: 92 }}>Статус</Text>
-            <Text style={muted}>Авто</Text>
-            <Text style={{ ...muted, marginLeft: "auto" }}>Действия</Text>
+            <Text style={{ ...muted, width: 92 }}>Status</Text>
+            <Text style={muted}>Auto</Text>
+            <Text style={{ ...muted, marginLeft: "auto" }}>Actions</Text>
           </View>
         </View>}
         {rows.length ? rows.map(render) :
-          <Text style={{ ...muted, padding: 20 }}>Добавьте проброс, чтобы открыть сервис на другом хосте.</Text>}
+          <Text style={{ ...muted, padding: 20 }}>Add a forward to access a service from another host.</Text>}
       </View>
-      <Text style={muted}>Авто подключает порт при появлении обоих хостов. «Стоп» выключает авто, но сохраняет строку.</Text>
+      <Text style={muted}>Enable Auto to connect when both hosts are online. Stop disables auto-connect but keeps the forward.</Text>
     </View>
   </ScrollView>;
 }

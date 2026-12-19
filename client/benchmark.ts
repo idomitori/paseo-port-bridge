@@ -11,7 +11,7 @@ export async function benchmark(key: string, sample: Sample, progress: (label: s
   delays.sort((a, b) => a - b);
   const rates = [];
   for (const width of WINDOWS) {
-    progress("окно " + width);
+    progress("window " + width);
     // One sender-side clock from the first push through the last ACK.
     const ms = await sample(key, 65536, width);
     rates.push({ width, kibPerSec: Math.round(blocks(width) * 64000 / Math.max(ms, 0.001)) });

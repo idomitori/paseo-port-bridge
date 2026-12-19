@@ -43,8 +43,8 @@ export function Editor({ c, theme, compact, name, close }: Props) {
     mapped: portNumber(mapped.trim() || port), auto };
   const routes = [...c.rows.values()].map(r => r.route);
   const invalid = (port && !route.port) || (mapped.trim() && !route.mapped);
-  const problem = invalid ? "Введите целое число от 1 до 65535." :
-    !from && source ? "Исходный хост отключён." : !to && destination ? "Хост назначения отключён." :
+  const problem = invalid ? "Enter a whole number between 1 and 65535." :
+    !from && source ? "The source host is offline." : !to && destination ? "The destination host is offline." :
     from && to && route.port ? conflict(route, routes) : "";
   const ready = !!from && !!to && !!route.port && !problem && !c.saving;
   const visible = hosts.filter(h => !(choose === "destination" && h.id === source) &&
@@ -61,21 +61,21 @@ export function Editor({ c, theme, compact, name, close }: Props) {
   }
   function hostField(field: "source" | "destination", id: string) {
     return <View style={{ flex: 1.8, minWidth: 110, gap: 6 }}>
-      <Text style={small}>{field === "source" ? "Откуда" : "Куда"}</Text>
+      <Text style={small}>{field === "source" ? "Source host" : "Destination host"}</Text>
       <Pressable accessibilityRole="button" onPress={() => {
         setChoose(choose === field ? null : field); setFilter("");
       }} style={{ ...box, ...row, borderColor: choose === field ? color.accent : color.border }}>
-        <Text numberOfLines={1} style={{ ...text, flex: 1 }}>{id ? name(id) : "Выбрать хост"}</Text>
+        <Text numberOfLines={1} style={{ ...text, flex: 1 }}>{id ? name(id) : "Select host"}</Text>
         <Text style={small}>{choose === field ? "−" : "⌄"}</Text>
       </Pressable>
     </View>;
   }
   function portField(out: boolean) {
-    const label = out ? "Порт назначения" : "Порт";
+    const label = out ? "Map to port" : "Port";
     return <View style={{ flex: 1, minWidth: out ? 120 : 85, gap: 6 }}>
       <Text style={small}>{label}</Text>
       <TextInput style={{ ...box, ...text }} accessibilityLabel={label} keyboardType="numeric"
-        placeholder={out ? (route.port ? String(route.port) : "Тот же") : "Напр. 3000"}
+        placeholder={out ? (route.port ? String(route.port) : "Same port") : "e.g. 3000"}
         placeholderTextColor={color.foregroundMuted} value={out ? mapped : port}
         onFocus={() => setChoose(null)} onChangeText={out ? setMapped : setPort} />
     </View>;
@@ -96,7 +96,7 @@ export function Editor({ c, theme, compact, name, close }: Props) {
     </View>
     {choose && <View style={{ gap: 6 }}>
       <TextInput style={{ ...box, ...text }} value={filter} onChangeText={setFilter}
-        placeholder={choose === "source" ? "Найти хост с сервисом" : "Где открыть порт?"}
+        placeholder={choose === "source" ? "Search source hosts by name or ID" : "Search destination hosts by name or ID"}
         placeholderTextColor={color.foregroundMuted} />
       <ScrollView nestedScrollEnabled style={{ maxHeight: 190 }}>
         {visible.map(h => <Pressable key={h.id} accessibilityRole="button" onPress={() => pick(h.id)}
@@ -104,16 +104,16 @@ export function Editor({ c, theme, compact, name, close }: Props) {
           <Text style={{ ...text, fontWeight: "600" }}>{name(h.id)}</Text>
           <Text style={small}>{h.platform === "win32" ? "Windows" : h.platform} · {h.id}</Text>
         </Pressable>)}
-        {!visible.length && <Text style={small}>Нет подходящих хостов с плагином Ports.</Text>}
+        {!visible.length && <Text style={small}>No matching hosts with the Ports plugin.</Text>}
       </ScrollView>
     </View>}
     {from && !choose && <View style={{ gap: 8 }}>
       <View style={{ ...row, flexWrap: "wrap" }}>
-        <Text style={{ ...small, flex: 1 }}>{!found ? "Ищу TCP-порты…" : found.failed ?
-          "Автопоиск недоступен. Введите порт вручную." : !matches.length ?
-          "Нет подсказок. Можно ввести любой порт вручную." : "Найденные TCP-порты · или введите свой"}</Text>
+        <Text style={{ ...small, flex: 1 }}>{!found ? "Finding TCP ports…" : found.failed ?
+          "Port discovery is unavailable. Enter a port manually." : !matches.length ?
+          "No matching ports. You can still enter a port manually." : "Select a detected TCP port or enter one manually."}</Text>
         <Pressable accessibilityRole="button" onPress={() => refresh(n => n + 1)}>
-          <Text style={{ ...small, color: color.accent }}>Обновить</Text>
+          <Text style={{ ...small, color: color.accent }}>Refresh</Text>
         </Pressable>
       </View>
       {!!matches.length && <ScrollView nestedScrollEnabled style={{ maxHeight: 116 }}
@@ -125,21 +125,21 @@ export function Editor({ c, theme, compact, name, close }: Props) {
         </Pressable>)}
       </ScrollView>}
     </View>}
-    {!problem && !mapped.trim() && !!route.port && <Text style={small}>Пустой порт назначения = {route.port}.</Text>}
+    {!problem && !mapped.trim() && !!route.port && <Text style={small}>Leave “Map to port” blank to use port {route.port} on the destination host.</Text>}
     {!!problem && <Text style={{ ...small, color: color.statusWarning }}>{problem}</Text>}
     <View style={{ ...row, flexWrap: "wrap" }}>
       <Pressable accessibilityRole="checkbox" accessibilityState={{checked: auto}}
         style={{ ...row, marginRight: "auto", paddingVertical: 8 }} onPress={() => setAuto(!auto)}>
         <Text style={{ ...text, color: auto ? color.accent : color.foregroundMuted }}>{auto ? "☑" : "☐"}</Text>
-        <Text style={text}>Автоподключение</Text>
+        <Text style={text}>Auto-connect</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={c.saving} onPress={close} style={{ padding: 10 }}>
-        <Text style={text}>Отмена</Text>
+        <Text style={text}>Cancel</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={!ready} onPress={async () => {
         if (ready && await c.addRoute(route)) close();
       }} style={{ padding: 11, backgroundColor: color.accent, borderRadius: 8, opacity: ready ? 1 : 0.45 }}>
-        <Text style={{ ...text, color: color.accentForeground, fontWeight: "600" }}>Подключить</Text>
+        <Text style={{ ...text, color: color.accentForeground, fontWeight: "600" }}>Forward port</Text>
       </Pressable>
     </View>
   </View>;

@@ -10,22 +10,22 @@ export const same = (a: Route, b: Route) => slot(a) === slot(b) && origin(a) ===
 
 export function validate(dest: string, rules: Rule[]) {
   if (!validHost(dest) || !Array.isArray(rules) || rules.length > 32)
-    throw Error("Допустимо до 32 пробросов на хост.");
+    throw Error("Each destination host supports up to 32 forwards.");
   const ports = new Set<number>();
   for (const r of rules) {
     if (!r || !validHost(r.source) || r.source === dest || typeof r.auto !== "boolean")
-      throw Error("Выберите два разных хоста.");
-    if (!validPort(r.port) || !validPort(r.mapped)) throw Error("Нужен порт от 1 до 65535.");
-    if (ports.has(r.mapped)) throw Error("Этот порт назначения уже есть в таблице.");
+      throw Error("Choose two different hosts.");
+    if (!validPort(r.port) || !validPort(r.mapped)) throw Error("Enter a port between 1 and 65535.");
+    if (ports.has(r.mapped)) throw Error("A forward already uses this destination port.");
     ports.add(r.mapped);
   }
   return rules;
 }
 
 export function conflict(r: Route, routes: Route[]) {
-  if (routes.some(x => slot(x) === slot(r))) return "Этот порт назначения уже есть в таблице.";
+  if (routes.some(x => slot(x) === slot(r))) return "A forward already uses this destination port.";
   if (routes.some(x => slot(x) === origin(r) || origin(x) === slot(r)))
-    return "Проброс через другой проброс не поддерживается.";
+    return "You can’t chain one port forward through another.";
   return "";
 }
 
