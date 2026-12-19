@@ -27,10 +27,10 @@ export default function contribute(server: PluginServerContext) {
     if (!active) throw Error("No active session");
     return active.receive(bytes);
   });
-  server.handle(measure, ({ key, size }) => {
+  server.handle(measure, ({ key, size, width }) => {
     if (!active) throw Error("No active session");
     active.checkSession(key);
-    return active.sample(size);
+    return active.sample(size, width);
   });
   server.handle(report, ({ key, download, upload }) => {
     if (!active) throw Error("No active session");

@@ -1,18 +1,20 @@
-export type Sample = (key: string, size: 32 | 65536) => Promise<number>;
+import { BLOCKS, WINDOWS, type Width } from "../shared/window.ts";
 
-export async function benchmark(key: string, sample: Sample, progress: (n: number) => void) {
+export type Sample = (key: string, size: 32 | 65536, width: Width) => Promise<number>;
+
+export async function benchmark(key: string, sample: Sample, progress: (label: string) => void) {
   const delays: number[] = [];
-  let elapsed = 0;
-  for (let i = 0; i < 13; i++) {
-    progress(i + 1);
-    // The sender's clock covers push → peer RPC → ACK, not the control RPC.
-    const ms = await sample(key, i < 5 ? 32 : 65536);
-    if (i < 5) delays.push(ms);
-    else elapsed += ms;
+  for (let i = 0; i < 5; i++) {
+    progress("ACK " + (i + 1) + "/5");
+    delays.push(await sample(key, 32, 1));
   }
   delays.sort((a, b) => a - b);
-  return {
-    ackMs: Math.round(delays[2]! * 10) / 10,
-    kibPerSec: Math.round(512000 / Math.max(elapsed, 0.001)),
-  };
+  const rates = [];
+  for (const width of WINDOWS) {
+    progress("window " + width);
+    // One sender-side clock from the first push through the last ACK.
+    const ms = await sample(key, 65536, width);
+    rates.push({ width, kibPerSec: Math.round(BLOCKS * 64000 / Math.max(ms, 0.001)) });
+  }
+  return { ackMs: Math.round(delays[2]! * 10) / 10, rates };
 }

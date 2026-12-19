@@ -2,8 +2,11 @@ import { createServer, createConnection, type Socket } from "node:net";
 import { ACK, DATA, FIN, OPEN, PROBE, RESET, frame, parse } from "../shared/wire.ts";
 import { diagnostics } from "./diagnostics.ts";
 
+import { SendWindow, TCP_WINDOW } from "../shared/window.ts";
+import { orderedWriter } from "./ordered.ts";
+
 const host = "127.0.0.1";
-type Peer = { socket: Socket; waiting: boolean; reset: boolean; pump(): void };
+type Peer = { socket: Socket; window: SendWindow; write: ReturnType<typeof orderedWriter>; reset: boolean; pump(): void };
 
 export function endpoint(side: "listen" | "connect", key: Uint8Array,
   push: (bytes: Uint8Array) => Promise<void>, port = 18080) {
@@ -11,10 +14,10 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
   const peers = new Map<number, Peer>();
   let next = 0, closed = false;
   function attach(id: number, socket: Socket) {
-    const peer: Peer = { socket, waiting: false, reset: false, pump };
+    const peer: Peer = { socket, window: new SendWindow(TCP_WINDOW), write: orderedWriter(socket), reset: false, pump };
     peers.set(id, peer);
-    const emit = (op: number, data?: Uint8Array) => {
-      if (!closed && !peer.reset) void push(frame(key, op, id, data)).catch(() => socket.destroy());
+    const emit = (op: number, data?: Uint8Array, seq = 0) => {
+      if (!closed && !peer.reset) void push(frame(key, op, id, data, seq)).catch(() => socket.destroy());
     };
     socket.setTimeout(120_000, () => socket.destroy());
     socket.on("error", () => socket.destroy());
@@ -24,14 +27,12 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
     });
     socket.on("end", () => emit(FIN));
     if (side === "listen") emit(OPEN);
-    // One chunk per socket in flight. Resume only after the other backend wrote it.
     function pump() {
-      if (peer.waiting || socket.destroyed) return;
-      // A single Node read can exceed the wire limit, especially after a pause.
-      const chunk = socket.read(Math.min(socket.readableLength, 65536));
-      if (!chunk) return;
-      peer.waiting = true;
-      emit(DATA, chunk);
+      while (peer.window.available && !socket.destroyed) {
+        const chunk = socket.read(Math.min(socket.readableLength, 65536));
+        if (!chunk) break;
+        emit(DATA, chunk, peer.window.take());
+      }
     }
     socket.on("readable", pump);
   }
@@ -60,9 +61,9 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
   }
   async function receive(bytes: Uint8Array) {
     if (closed) throw Error("Session closed");
-    const { id, op, data } = parse(key, bytes);
+    const { id, op, data, seq } = parse(key, bytes);
     if (id >= PROBE) {
-      probes.receive(id, op);
+      probes.receive(id, op, seq);
       return true;
     }
     const peer = peers.get(id);
@@ -76,12 +77,9 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
         socket.destroy();
       } else if (op === FIN) socket.end();
       else if (op === ACK) {
-        if (peer.waiting) {
-          peer.waiting = false;
-          peer.pump();
-        }
+        if (peer.window.acknowledge(seq)) peer.pump();
       } else if (!socket.destroyed) {
-        await new Promise<void>(resolve => socket.write(data, () => resolve()));
+        await peer.write(seq, data);
       }
     }
     return true;

@@ -7,7 +7,9 @@ import { endpoint } from "../server/endpoint.ts";
 import { pipe } from "../client/pipe.ts";
 import { diagnostics } from "../server/diagnostics.ts";
 import { benchmark } from "../client/benchmark.ts";
-import { ACK, PROBE, frame, OPEN } from "../shared/wire.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { SendWindow, TCP_WINDOW, WINDOWS, BLOCKS } from "../shared/window.ts";
+import { ACK, DATA, PROBE, frame, OPEN, parse } from "../shared/wire.ts";
 
 const host = "127.0.0.1";
 test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeout: 8000 }, async t => {
@@ -20,8 +22,26 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
   // Only Paseo RPC/subscription transport is simulated.
   const local = endpoint("listen", key, async b => toLinux(structuredClone(b)), 0);
   const remote = endpoint("connect", key, async b => toWindows(structuredClone(b)), echo.address().port);
-  const toLinux = pipe(key, remote.receive, local.receive, fail);
-  const toWindows = pipe(key, local.receive, remote.receive, fail);
+  const inFlight = new Map();
+  let peak = 0, reordered = false;
+  function jitter(receive, direction) {
+    return async bytes => {
+      const { id, seq, op } = parse(key, bytes);
+      if (op !== DATA) return receive(bytes);
+      const stream = direction + id;
+      const active = inFlight.get(stream) ?? new Set();
+      inFlight.set(stream, active);
+      active.add(seq);
+      peak = Math.max(peak, active.size);
+      if (seq % 2 === 0) await delay(4);
+      if (seq % 2 === 1 && active.has(seq - 1)) reordered = true;
+      const result = await receive(bytes);
+      active.delete(seq);
+      return result;
+    };
+  }
+  const toLinux = pipe(key, jitter(remote.receive, "up"), local.receive, fail);
+  const toWindows = pipe(key, jitter(local.receive, "down"), remote.receive, fail);
   t.after(() => { local.stop(); remote.stop(); echo.close(); });
   await remote.start();
   await local.start();
@@ -40,6 +60,8 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
     assert.deepEqual(Buffer.concat(chunks), input);
   }));
   assert.deepEqual(errors, []);
+  assert.ok(reordered);
+  assert.ok(peak > 1 && peak <= TCP_WINDOW);
   const socket = createConnection({ port, host });
   socket.write("ready");
   const [reply] = await once(socket, "data");
@@ -63,13 +85,13 @@ test("benchmark in both directions: no TCP or traffic counters", async t => {
   t.after(() => { a.stop(); b.stop(); });
   for (const sender of [a, b]) {
     const sizes = [];
-    const metrics = await benchmark(key.toString("hex"), async (hex, size) => {
+    const metrics = await benchmark(key.toString("hex"), async (hex, size, width) => {
       sender.checkSession(hex);
-      sizes.push(size);
-      return sender.sample(size);
+      sizes.push([size, width]);
+      return sender.sample(size, width);
     }, () => {});
-    assert.deepEqual(sizes, [...Array(5).fill(32), ...Array(8).fill(65536)]);
-    assert.ok(metrics.kibPerSec > 0);
+    assert.deepEqual(sizes, [...Array(5).fill([32, 1]), ...WINDOWS.map(w => [65536, w])]);
+    assert.ok(metrics.rates.every(m => m.kibPerSec > 0));
     assert.throws(() => sender.checkSession("wrong"), /Session changed/);
   }
   assert.equal(counted, 0);
@@ -79,15 +101,52 @@ test("benchmark in both directions: no TCP or traffic counters", async t => {
 test("median and throughput exclude control RPC and small packets", async () => {
   const ms = [500, 300, 100, 400, 200];
   const result = await benchmark("", async () => ms.shift() ?? 125, () => {});
-  assert.deepEqual(result, { ackMs: 300, kibPerSec: 512 });
+  assert.equal(result.ackMs, 300);
+  assert.deepEqual(result.rates, WINDOWS.map(width => ({ width, kibPerSec: 16384 })));
 });
 
 test("timeout, late ACK, concurrent run and stop", async () => {
   const probe = diagnostics(randomBytes(16), async () => {}, 30);
   await assert.rejects(probe.sample(32), /timeout/);
   const next = probe.sample(32);
-  probe.receive(PROBE + 1, ACK);
+  probe.receive(PROBE + 1, ACK, 0);
   await assert.rejects(probe.sample(32), /already running/);
   probe.stop();
   await assert.rejects(next, /stopped/);
+});
+
+test("ACK gaps, duplicates and invalid ACKs never inflate credit", () => {
+  const w = new SendWindow(4);
+  for (let i = 0; i < 4; i++) assert.equal(w.take(), i);
+  assert.equal(w.acknowledge(2), true);
+  assert.equal(w.acknowledge(2), false);
+  assert.equal(w.acknowledge(4), false);
+  assert.throws(() => w.take(), /full/);
+  w.acknowledge(0);
+  assert.equal(w.take(), 4);
+  assert.equal(w.available, false);
+  w.acknowledge(1);
+  assert.equal(w.take(), 5);
+  assert.equal(w.take(), 6);
+  assert.equal(w.available, false);
+});
+
+test("each benchmark fills but never exceeds its chosen window", async () => {
+  const key = randomBytes(16);
+  for (const width of WINDOWS) {
+    let count = 0, active = 0, peak = 0;
+    const probe = diagnostics(key, async bytes => {
+      const { id, seq, data } = parse(key, bytes);
+      assert.equal(data.length, 65536);
+      count++;
+      peak = Math.max(peak, ++active);
+      await delay(seq % 2 ? 1 : 3);
+      active--;
+      probe.receive(id, ACK, seq);
+    });
+    await probe.sample(65536, width);
+    assert.equal(count, BLOCKS);
+    assert.equal(peak, width);
+    assert.equal(active, 0);
+  }
 });

@@ -33,18 +33,23 @@ a documented cross-host SDK feature. Each entry uses only its own host's
 subscription and RPC. The Linux entry creates a random session key. Each
 binary frame carries the key, opcode, connection ID and optional data. This
 guards against stale frames, not malicious plugins sharing the runtime.
-The bridge preserves order per connection and acknowledges data after the
-opposite socket write. Limit: 24 connections, 120s idle timeout. One chunk
-in flight per direction per socket favors bounded memory over throughput.
+The sender permits up to eight 64 KiB chunks per direction per connection.
+Each receiver reorders numbered chunks before socket writes. Credits return
+only for a contiguous prefix of completed writes. OPEN and FIN are barriers.
+Limit: 24 connections, 120s idle timeout. This wire format is incompatible
+with the first diagnostic build. Stop and reload both plugins before use.
 
 ## Diagnostics
 
 Update both hosts to this build. With the tunnel active, press **Run speed test**
 on either host. Five 32-byte samples per direction give median DATA-to-ACK
-latency. Eight sequential 64 KiB samples per direction give estimated single-stream
-KiB/s (512 KiB divided by summed ACK times). This includes Desktop and RPC
-processing, not control RPC gaps. It is not ICMP ping, HTTP TTFB or raw Relay
-capacity. Synthetic frames never reach the test site or the TCP counters.
+latency. Each direction then runs windows 1, 4, 8 and 16 in order, sending
+32 random 64 KiB blocks per window (16 MiB total payload plus latency probes).
+Rates divide 2048 KiB by wall time from first push to last ACK. They include
+window fill/drain, Desktop and RPC overhead but not the control RPC. Synthetic
+frames share the credit logic and Desktop pipe, not TCP writes or the service.
+These are not raw Relay capacity, HTTP TTFB or ping. Compare within a run;
+repeat to check variability. The test does not change the live TCP window.
 The panel counts observed TCP payload bytes and open streams since Start.
 Linux plugin logs receive only the aggregate numbers. A timeout ends the test;
 Stop ends both the test and the tunnel.

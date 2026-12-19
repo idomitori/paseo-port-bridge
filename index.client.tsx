@@ -3,6 +3,7 @@ import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useState, useEffect } from "react";
 import { View, Text, Pressable } from "react-native";
 import { benchmark, type Sample } from "./client/benchmark";
+import { TCP_WINDOW } from "./shared/window";
 import { DATA, FIN, OPEN, RESET } from "./shared/wire";
 import { link, measure, report, send } from "./shared/contracts";
 import { pipe } from "./client/pipe";
@@ -10,6 +11,7 @@ import { sessionKey } from "./client/web";
 
 type Host = PluginScreenProps["host"];
 type Endpoint = {
+  protocol: 2;
   sample: Sample;
   write(bytes: Uint8Array): Promise<boolean>;
   open(key: string, receive: (b: Uint8Array) => void, fail: (e: unknown) => void): Promise<void>;
@@ -32,7 +34,8 @@ export default function contribute(client: PluginClientContext) {
   function endpoint(side: "listen" | "connect"): Endpoint {
     let sub: ReturnType<typeof client.subscribe> | undefined;
     return {
-      sample: (key, size) => client.rpc(measure, { key, size }),
+      protocol: 2,
+      sample: (key, size, width) => client.rpc(measure, { key, size, width }),
       write: bytes => client.rpc(send, bytes),
       async open(key, receive, fail) {
         sub = client.subscribe(link, { side, key }, receive, {
@@ -74,6 +77,10 @@ export default function contribute(client: PluginClientContext) {
       connect(windows) {
         if (local || owned !== current) return;
         local = windows;
+        if (windows.protocol !== 2) {
+          current.stop("Update and reload the Windows plugin");
+          return;
+        }
         const fail = (e: unknown) => current.stop(String(e));
         status = "Connecting…";
         void (async () => {
@@ -90,13 +97,15 @@ export default function contribute(client: PluginClientContext) {
             const run = (label: string, side: Endpoint) =>
               benchmark(hex, side.sample, n => {
                 if (owned !== current) throw Error("Stopped");
-                current.result = label + " " + n + "/13";
+                current.result = label + " · " + n;
               });
             try {
               const download = await run("Download", remote);
               const upload = await run("Upload", windows);
-              const line = (m: typeof download) => m.kibPerSec + " KiB/s · ACK " + m.ackMs + " ms";
-              current.result = "↓ " + line(download) + "\n↑ " + line(upload);
+              const rows = download.rates.map(({ width, kibPerSec }, i) =>
+                width + "   ·   ↓ " + kibPerSec + "   ·   ↑ " + upload.rates[i]!.kibPerSec + " KiB/s");
+              current.result = ["ACK: ↓ " + download.ackMs + " ms · ↑ " + upload.ackMs + " ms",
+                ...rows].join("\n");
               await client.rpc(report, { key: hex, download, upload }).catch(() => {
                 current.result += "\nLinux log unavailable";
               });
@@ -138,6 +147,7 @@ export default function contribute(client: PluginClientContext) {
           const local = endpoint("listen");
           status = "Connecting…";
           current.connect({
+            protocol: local.protocol,
             sample: local.sample,
             write: local.write,
             async open(...args) {
@@ -153,7 +163,7 @@ export default function contribute(client: PluginClientContext) {
         })}
       {current?.test && <>
         <Text style={{ color }}>{current.stats()}</Text>
-        <Text selectable style={{ color }}>{current.result || "Single stream · 512 KiB each way"}</Text>
+        <Text selectable style={{ color }}>{current.result || "TCP window " + TCP_WINDOW + " · test 1 / 4 / 8 / 16 · 16 MiB"}</Text>
         {!current.busy && button("Run speed test", () => void current.test?.())}
       </>}
       {current && button("Stop", () => current.stop("Stopped"))}
