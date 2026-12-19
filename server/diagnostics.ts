@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { ACK, DATA, PROBE, frame } from "../shared/wire.ts";
-import { BLOCKS, SendWindow, type Width } from "../shared/window.ts";
+import { blocks, SendWindow, type Width } from "../shared/window.ts";
 
 // One synthetic stream per run. It uses the TCP sender's credit rules and
 // Desktop pipe, but the destination discards DATA instead of opening a socket.
 export function diagnostics(key: Uint8Array, push: (bytes: Uint8Array) => Promise<void>,
-  timeoutMs = 8000) {
+  timeoutMs = 12000) {
   let serial = PROBE;
   let active: { id: number; ack(seq: number): void; finish(error?: Error): void } | undefined;
 
@@ -17,7 +17,7 @@ export function diagnostics(key: Uint8Array, push: (bytes: Uint8Array) => Promis
     if (active) throw Error("Measurement already running");
     const id = ++serial;
     const window = new SendWindow(width);
-    const count = size === 32 ? 1 : BLOCKS;
+    const count = size === 32 ? 1 : blocks(width);
     const packets = Array.from({ length: count }, (_, n) =>
       frame(key, DATA, id, randomBytes(size), n));
     let sent = 0, received = 0;

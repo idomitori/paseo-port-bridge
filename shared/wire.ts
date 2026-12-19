@@ -1,5 +1,5 @@
 // A random 16-byte session capability, operation, and big-endian connection id and sequence.
-export const OPEN = 1, DATA = 2, FIN = 3, RESET = 4, ACK = 5;
+export const OPEN = 1, DATA = 2, FIN = 3, RESET = 4, ACK = 5, OPEN_DATA = 6;
 export const PROBE = 0x80000000;
 export const HEADER = 25;
 export function frame(key: Uint8Array, op: number, id: number, data?: Uint8Array, seq = 0) {
@@ -17,7 +17,7 @@ export function parse(key: Uint8Array, bytes: Uint8Array) {
       key.some((v, i) => bytes[i] !== v)) throw Error("Invalid session or size");
   const op = bytes[16]!;
   const id = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(17);
-  if (!id || op < OPEN || op > ACK || (op === DATA) !== (bytes.length > HEADER))
+  if (!id || op < OPEN || op > OPEN_DATA || (op === DATA || op === OPEN_DATA) !== (bytes.length > HEADER))
     throw Error("Invalid frame");
   const seq = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(21);
   return { op, id, seq, data: bytes.subarray(HEADER) };

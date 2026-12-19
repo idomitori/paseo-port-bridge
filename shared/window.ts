@@ -1,7 +1,8 @@
-export const WINDOWS = [1, 4, 8, 16] as const;
+export const WINDOWS = [1, 4, 8, 16, 32, 64] as const;
 export type Width = typeof WINDOWS[number];
-export const TCP_WINDOW = 8;
-export const BLOCKS = 32;
+export const TCP_WINDOW = 16;
+// Shorter baseline avoids a long-running RPC on slower connections.
+export function blocks(width: Width) { return width < 16 ? 32 : 128; }
 
 // Release credit only for the contiguous prefix. Duplicate or stale ACKs
 // cannot enlarge the window, even if RPC responses arrive out of order.

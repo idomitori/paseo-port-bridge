@@ -5,11 +5,15 @@ import { createServer, createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { endpoint } from "../server/endpoint.ts";
 import { pipe } from "../client/pipe.ts";
+import { watchRequest } from "../server/control.ts";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { diagnostics } from "../server/diagnostics.ts";
 import { benchmark } from "../client/benchmark.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { SendWindow, TCP_WINDOW, WINDOWS, BLOCKS } from "../shared/window.ts";
-import { ACK, DATA, PROBE, frame, OPEN, parse } from "../shared/wire.ts";
+import { SendWindow, TCP_WINDOW, WINDOWS, blocks } from "../shared/window.ts";
+import { ACK, DATA, PROBE, frame, OPEN, OPEN_DATA, parse } from "../shared/wire.ts";
 
 const host = "127.0.0.1";
 test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeout: 8000 }, async t => {
@@ -72,6 +76,39 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
   assert.equal(local.address(), null);
 });
 
+test("first payload travels with OPEN; server-first connection opens without data", { timeout: 3000 }, async t => {
+  const key = randomBytes(16);
+  const frames = [];
+  const local = endpoint("listen", key, async b => frames.push(parse(key, b)), 0);
+  await local.start();
+  t.after(() => local.stop());
+  const port = local.address().port;
+  const first = createConnection({ port, host });
+  first.write("GET /");
+  const second = createConnection({ port, host });
+  t.after(() => { first.destroy(); second.destroy(); });
+  await once(second, "connect");
+  await delay(50);
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].op, OPEN_DATA);
+  assert.equal(Buffer.from(frames[0].data).toString(), "GET /");
+  assert.equal(frames[1].op, OPEN);
+});
+
+test("local benchmark request must name this host and is consumed once", { timeout: 6000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ports-"));
+  const file = join(dir, "request");
+  const seen = [];
+  const stop = watchRequest("srv_win", async target => { seen.push(target); }, file);
+  t.after(async () => { stop(); await rm(dir, { recursive: true, force: true }); });
+  await writeFile(file, "srv_other srv_linux");
+  await delay(1200);
+  assert.deepEqual(seen, []);
+  await writeFile(file, "srv_win srv_linux");
+  await delay(2100);
+  assert.deepEqual(seen, ["srv_linux"]);
+});
+
 test("benchmark in both directions: no TCP or traffic counters", async t => {
   const key = randomBytes(16);
   const errors = [];
@@ -102,7 +139,7 @@ test("median and throughput exclude control RPC and small packets", async () => 
   const ms = [500, 300, 100, 400, 200];
   const result = await benchmark("", async () => ms.shift() ?? 125, () => {});
   assert.equal(result.ackMs, 300);
-  assert.deepEqual(result.rates, WINDOWS.map(width => ({ width, kibPerSec: 16384 })));
+  assert.deepEqual(result.rates, WINDOWS.map(width => ({ width, kibPerSec: blocks(width) * 512 })));
 });
 
 test("timeout, late ACK, concurrent run and stop", async () => {
@@ -145,7 +182,7 @@ test("each benchmark fills but never exceeds its chosen window", async () => {
       probe.receive(id, ACK, seq);
     });
     await probe.sample(65536, width);
-    assert.equal(count, BLOCKS);
+    assert.equal(count, blocks(width));
     assert.equal(peak, width);
     assert.equal(active, 0);
   }

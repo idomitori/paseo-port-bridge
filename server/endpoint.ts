@@ -1,5 +1,5 @@
 import { createServer, createConnection, type Socket } from "node:net";
-import { ACK, DATA, FIN, OPEN, PROBE, RESET, frame, parse } from "../shared/wire.ts";
+import { ACK, DATA, FIN, OPEN, OPEN_DATA, PROBE, RESET, frame, parse } from "../shared/wire.ts";
 import { diagnostics } from "./diagnostics.ts";
 
 import { SendWindow, TCP_WINDOW } from "../shared/window.ts";
@@ -19,19 +19,28 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
     const emit = (op: number, data?: Uint8Array, seq = 0) => {
       if (!closed && !peer.reset) void push(frame(key, op, id, data, seq)).catch(() => socket.destroy());
     };
+    // Give client-first protocols one short turn to supply their first bytes.
+    // Server-first protocols still get a standalone OPEN after the deadline.
+    let first = side === "listen";
+    function open() {
+      if (first) emit(OPEN);
+      first = false;
+    }
+    const deadline = first ? setTimeout(open, 15) : undefined;
     socket.setTimeout(120_000, () => socket.destroy());
     socket.on("error", () => socket.destroy());
     socket.on("close", () => {
+      clearTimeout(deadline);
       peers.delete(id);
       if (!socket.readableEnded || !socket.writableFinished) emit(RESET);
     });
-    socket.on("end", () => emit(FIN));
-    if (side === "listen") emit(OPEN);
+    socket.on("end", () => { open(); emit(FIN); });
     function pump() {
       while (peer.window.available && !socket.destroyed) {
         const chunk = socket.read(Math.min(socket.readableLength, 65536));
         if (!chunk) break;
-        emit(DATA, chunk, peer.window.take());
+        emit(first ? OPEN_DATA : DATA, chunk, peer.window.take());
+        first = false;
       }
     }
     socket.on("readable", pump);
@@ -66,11 +75,14 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
       probes.receive(id, op, seq);
       return true;
     }
-    const peer = peers.get(id);
-    if (op === OPEN) {
+    if (op === OPEN || op === OPEN_DATA) {
+      const peer = peers.get(id);
       if (side !== "connect" || peer || peers.size >= 24) throw Error("Unexpected connection");
       attach(id, createConnection({ host, port, allowHalfOpen: true }));
-    } else if (peer) {
+      if (op === OPEN) return true;
+    }
+    const peer = peers.get(id);
+    if (peer) {
       const { socket } = peer;
       if (op === RESET) {
         peer.reset = true;

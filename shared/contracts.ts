@@ -3,12 +3,20 @@ import { WINDOWS } from "./window";
 import { z } from "zod";
 
 export const link = defineSubscription({
-  name: "ports.window.link",
+  name: "ports.fast.link",
   input: z.object({ key: z.string().regex(/^[a-f0-9]{32}$/), side: z.enum(["listen", "connect"]) }),
   event: z.instanceof(Uint8Array),
 });
 export const send = defineRpc({
-  name: "ports.window.send", input: z.instanceof(Uint8Array), output: z.boolean(),
+  name: "ports.fast.send", input: z.instanceof(Uint8Array), output: z.boolean(),
+});
+
+export const control = defineSubscription({
+  name: "ports.control", input: z.object({}),
+  event: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("hello"), id: z.string(), label: z.string(), platform: z.string() }),
+    z.object({ type: z.literal("benchmark"), target: z.string() }),
+  ]),
 });
 
 const token = z.string().regex(/^[a-f0-9]{32}$/);
@@ -19,7 +27,7 @@ export const measure = defineRpc({
 });
 const timing = z.object({
   ackMs: z.number().nonnegative(),
-  rates: z.array(z.object({ width: z.literal(WINDOWS), kibPerSec: z.number().nonnegative() })).length(4),
+  rates: z.array(z.object({ width: z.literal(WINDOWS), kibPerSec: z.number().nonnegative() })).length(WINDOWS.length),
 });
 export const report = defineRpc({
   name: "ports.window.report",

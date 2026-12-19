@@ -1,4 +1,4 @@
-import { ACK, DATA, OPEN, PROBE, frame, parse } from "../shared/wire.ts";
+import { ACK, DATA, OPEN, OPEN_DATA, PROBE, frame, parse } from "../shared/wire.ts";
 
 // OPEN is a barrier. DATA RPCs overlap; the receiver orders socket writes.
 // Never submit FIN or RESET until the outstanding writes have settled.
@@ -10,17 +10,22 @@ export function pipe(key: Uint8Array, write: (b: Uint8Array) => Promise<boolean>
   return (bytes: Uint8Array) => {
     try {
       const { id, op, data, seq } = parse(key, bytes);
-      if (id < PROBE) observe?.(id, op, data.length);
+      if (id < PROBE) {
+        if (op === OPEN_DATA) observe?.(id, OPEN, 0);
+        observe?.(id, op === OPEN_DATA ? DATA : op, data.length);
+      }
       const ready = opening.get(id);
       const writes = pending.get(id) ?? new Set<Promise<void>>();
-      if (op === OPEN) {
-        const started = write(bytes);
+      const started = op === OPEN || op === OPEN_DATA ? write(bytes) : undefined;
+      if (started) {
         opening.set(id, started);
         void started.finally(() => opening.delete(id)).catch(fail);
-      } else if (op === DATA) {
+      }
+      if (op === OPEN) return;
+      if (op === DATA || op === OPEN_DATA) {
         const task = (async () => {
           if (ready) await ready;
-          await write(bytes);
+          await (started ?? write(bytes));
           await reply(frame(key, ACK, id, undefined, seq));
         })().catch(fail).finally(() => {
           writes.delete(task);
