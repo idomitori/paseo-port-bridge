@@ -6,11 +6,11 @@ import { Connections } from "./client/connections";
 import { Ports } from "./client/ports";
 import { control } from "./shared/contracts";
 
-const scope = globalThis as typeof globalThis & { __relayPortsV4?: Connections };
+const scope = globalThis as typeof globalThis & { __relayPortsV5?: Connections };
 
 export default function contribute(client: PluginClientContext) {
   if (Platform.OS !== "web") return () => {};
-  const registry = scope.__relayPortsV4 ??= new Connections((l, r) => new Tunnel(l, r));
+  const registry = scope.__relayPortsV5 ??= new Connections((l, r, rule) => new Tunnel(l, r, rule));
   let self: Host | undefined;
   let error = "";
   let disposed = false;
@@ -24,8 +24,9 @@ export default function contribute(client: PluginClientContext) {
   }
   function request(target: string, attempts = 30) {
     if (self?.platform !== "win32") return;
-    const remote = registry.hosts.get(target);
-    if (remote?.platform === "linux") registry.connect(self, remote, true);
+    const row = registry.rows.get(self.id + ":18080");
+    if (row && row.route.source === target && row.route.port === 18080 && registry.hosts.has(target))
+      registry.connect(row, true);
     else if (attempts) retry = setTimeout(() => request(target, attempts - 1), 1000);
   }
   function watch() {
@@ -46,7 +47,7 @@ export default function contribute(client: PluginClientContext) {
           registry.add(self);
           error = "";
         } else if (event.type === "preference") {
-          if (self?.platform === "win32") registry.preference(self, event.target);
+          if (self) registry.preference(self, event.rules);
         } else request(event.target);
       }, { onClosed: event => lost(event.error) });
       void sub.ready.catch(lost);
@@ -68,6 +69,6 @@ export default function contribute(client: PluginClientContext) {
     clearTimeout(reconnect);
     unregister();
     sub?.();
-    if (!registry.hosts.size && scope.__relayPortsV4 === registry) delete scope.__relayPortsV4;
+    if (!registry.hosts.size && scope.__relayPortsV5 === registry) delete scope.__relayPortsV5;
   };
 }

@@ -2,37 +2,43 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { benchmark, type Sample } from "./benchmark";
 import { pipe } from "./pipe";
 import { sessionKey } from "./web";
-import { link, measure, remember, report, send } from "../shared/contracts";
+import type { Route, Rule } from "../shared/routes";
+import { discover, link, measure, remember, report, send } from "../shared/contracts";
 import { DATA, FIN, OPEN, RESET } from "../shared/wire";
 
 type Results = Awaited<ReturnType<typeof benchmark>>;
 export type Host = {
   id: string; label: string; platform: string;
-  target: string | null;
-  save(target: string | null): Promise<boolean>;
+  rules: Rule[];
+  save(rules: Rule[]): Promise<boolean>;
+  discover(): Promise<number[]>;
   sample: Sample;
   write(bytes: Uint8Array): Promise<boolean>;
-  open(key: string, receive: (b: Uint8Array) => void, fail: (e: unknown) => void):
+  open(key: string, route: Route, receive: (b: Uint8Array) => void, fail: (e: unknown) => void):
     ReturnType<PluginClientContext["subscribe"]>;
   log(key: string, download: Results, upload: Results): Promise<boolean>;
 };
 
 export function hostApi(client: PluginClientContext,
-  identity: Pick<Host, "id" | "label" | "platform" | "target">): Host {
-  const side = identity.platform === "win32" ? "listen" : "connect";
-  return {
+  identity: Pick<Host, "id" | "label" | "platform" | "rules">): Host {
+  const host: Host = {
     ...identity,
-    save: target => client.rpc(remember, { local: identity.id, target }),
+    save: rules => client.rpc(remember, { local: identity.id, before: host.rules, rules }),
+    discover: () => client.rpc(discover, {}),
     sample: (key, size, width) => client.rpc(measure, { key, size, width }),
     write: bytes => client.rpc(send, bytes),
-    open: (key, receive, fail) => client.subscribe(link, { side, key }, receive, {
+    open: (key, route, receive, fail) => client.subscribe(link, identity.id === route.destination ?
+      { side: "listen", key, port: route.mapped, peer: route.source, peerPort: route.port } :
+      { side: "connect", key, port: route.port, peer: route.destination, peerPort: route.mapped }, receive, {
       onClosed: ({ error }) => fail(error ?? Error("Subscription closed")),
     }),
     log: (key, download, upload) => client.rpc(report, { key, download, upload }),
   };
+  return host;
 }
 
 export class Tunnel {
+  readonly route: Route;
   readonly local: Host;
   readonly remote: Host;
   private connections = new Map<number, number>();
@@ -47,7 +53,8 @@ export class Tunnel {
   status = "Подключение…";
   onStop?: () => void;
 
-  constructor(local: Host, remote: Host) {
+  constructor(local: Host, remote: Host, route: Route) {
+    this.route = route;
     this.local = local;
     this.remote = remote;
   }
@@ -82,7 +89,7 @@ export class Tunnel {
       for (const direction of [0, 1] as const) {
         const from = direction ? this.local : this.remote;
         const to = direction ? this.remote : this.local;
-        const sub = from.open(this.key, pipe(key, to.write, from.write, fail, this.observe(direction)), fail);
+        const sub = from.open(this.key, this.route, pipe(key, to.write, from.write, fail, this.observe(direction)), fail);
         this.release.push(sub);
         await sub.ready;
         if (this.stopped) return;
@@ -106,7 +113,7 @@ export class Tunnel {
       this.measurements = { download, upload };
       this.result = "";
       await this.remote.log(this.key, download, upload).catch(() => {
-        this.result += "Не удалось записать результат в лог Linux";
+        this.result += "Не удалось записать результат в лог хоста";
       });
     } catch (e) { this.result = "Ошибка теста: " + String(e); }
     finally { this.busy = false; }

@@ -2,62 +2,88 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
 import { watchRequest } from "./server/control";
 import { preference } from "./server/preference";
-import { control, link, measure, remember, report, send } from "./shared/contracts";
+import { listeners } from "./server/listeners";
+import { control, discover, link, measure, remember, report, send } from "./shared/contracts";
+import type { Rule } from "./shared/routes";
 
 export default function contribute(server: PluginServerContext) {
-  let active: ReturnType<typeof endpoint> | undefined;
-  const listeners = new Set<(target: string | null) => Promise<void>>();
-  server.handle(remember, async ({ local, target }, { paseo }) => {
-    const { self } = await paseo.hosts.list();
-    if (process.platform !== "win32" || local !== self.serverId) throw Error("Wrong Windows host");
-    await preference(local).save(target);
-    await Promise.allSettled([...listeners].map(notify => notify(target)));
-    return true;
+  type Session = { channel: ReturnType<typeof endpoint>; binding?: Rule };
+  const sessions = new Map<string, Session>();
+  const observers = new Set<(rules: Rule[]) => Promise<void>>();
+  let saving = false;
+  function get(key: string) {
+    const entry = sessions.get(key);
+    if (!entry) throw Error("Session closed");
+    return entry.channel;
+  }
+  server.handle(discover, () => listeners());
+  server.handle(remember, async ({ local, before, rules }, { paseo }) => {
+    if (saving) throw Error("Сохранение уже выполняется");
+    saving = true;
+    try {
+      const { self } = await paseo.hosts.list();
+      if (local !== self.serverId) throw Error("Wrong destination");
+      const store = preference(local);
+      const previous = await store.read();
+      if (previous.length !== before.length || previous.some((r,i) => {
+        const b = before[i]!;
+        return b.source !== r.source || b.port !== r.port || b.mapped !== r.mapped || b.auto !== r.auto;
+      })) throw Error("Список изменился. Обновите панель.");
+      await store.save(rules);
+      for (const [key, { channel, binding }] of sessions) {
+        if (binding && !rules.some(r => r.mapped === binding.mapped &&
+            r.source === binding.source && r.port === binding.port)) {
+          channel.stop();
+          sessions.delete(key);
+        }
+      }
+      await Promise.allSettled([...observers].map(notify => notify(rules)));
+      return true;
+    } finally { saving = false; }
   });
   server.handle(control, async (_, { paseo, push }) => {
     const { self } = await paseo.hosts.list();
-    const target = process.platform === "win32" ? await preference(self.serverId).read() : null;
-    await push({ type: "hello", id: self.serverId, label: self.label, platform: process.platform, target });
-    if (process.platform !== "win32") return () => {};
-    const notify = (target: string | null) => push({ type: "preference", target });
-    listeners.add(notify);
-    const stop = watchRequest(self.serverId, target => push({ type: "benchmark", target }));
-    return () => { listeners.delete(notify); stop(); };
+    const rules = await preference(self.serverId).read();
+    await push({ type: "hello", id: self.serverId, label: self.label, platform: process.platform, rules });
+    const notify = (rules: Rule[]) => push({ type: "preference", rules });
+    observers.add(notify);
+    const stop = process.platform === "win32" ?
+      watchRequest(self.serverId, target => push({ type: "benchmark", target })) : undefined;
+    return () => { observers.delete(notify); stop?.(); };
   });
-  server.handle(link, async ({ side, key }, { push, signal }) => {
-    if ((side === "listen" ? "win32" : "linux") !== process.platform)
-      throw Error("Select Windows for Listen and Linux for Connect");
-    if (active) throw Error("Another session is active");
-    console.log("[ports] starting", side);
-    const session = endpoint(side, Buffer.from(key, "hex"), push);
-    active = session;
+  server.handle(link, async ({ side, key, port, peer, peerPort }, { push, signal, paseo }) => {
+    let binding: Rule | undefined;
+    if (side === "listen") {
+      const { self } = await paseo.hosts.list();
+      binding = (await preference(self.serverId).read()).find(r =>
+        r.source === peer && r.port === peerPort && r.mapped === port);
+      if (!binding) throw Error("Маршрут не сохранён на хосте назначения.");
+    }
+    if (sessions.has(key) || sessions.size >= 64) throw Error("Session limit");
+    if (binding && [...sessions.values()].some(s => s.binding?.mapped === port))
+      throw Error("Another session is active");
+    const channel = endpoint(side, Buffer.from(key, "hex"), push, port);
+    sessions.set(key, { channel, binding });
     const cleanup = () => {
-      if (active === session) active = undefined;
-      session.stop();
+      if (sessions.get(key)?.channel === channel) sessions.delete(key);
+      channel.stop();
     };
     try {
-      await session.start();
+      await channel.start();
       if (signal.aborted) cleanup();
+      else console.log("[ports]", side, port);
       return cleanup;
     } catch (error) {
       cleanup();
       throw error;
     }
   });
-  server.handle(send, bytes => {
-    if (!active) throw Error("No active session");
-    return active.receive(bytes);
-  });
-  server.handle(measure, ({ key, size, width }) => {
-    if (!active) throw Error("No active session");
-    active.checkSession(key);
-    return active.sample(size, width);
-  });
+  server.handle(send, bytes => get(Buffer.from(bytes.subarray(0, 16)).toString("hex")).receive(bytes));
+  server.handle(measure, ({ key, size, width }) => get(key).sample(size, width));
   server.handle(report, ({ key, download, upload }) => {
-    if (!active) throw Error("No active session");
-    active.checkSession(key);
+    get(key);
     console.log("[ports] diagnostic", JSON.stringify({ download, upload }));
     return true;
   });
-  return () => active?.stop();
+  return () => { for (const { channel } of sessions.values()) channel.stop(); };
 }

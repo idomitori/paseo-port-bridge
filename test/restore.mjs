@@ -4,31 +4,57 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { preference } from "../server/preference.ts";
+import { parseListeners } from "../server/listeners.ts";
 import { Connections } from "../client/connections.ts";
+import { portNumber, validate } from "../shared/routes.ts";
 
-test("Windows preference is scoped, fails closed, survives reload and can be disabled", async t => {
+const rule = { source: "srv_linux", port: 18080, mapped: 18080, auto: true };
+const route = { ...rule, destination: "srv_win" };
+test("reads legacy auto route and persists new list per destination", async t => {
   const dir = await mkdtemp(join(tmpdir(), "ports-prefs-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = preference("srv_win", dir);
-  assert.equal(await file.read(), null);
-  await file.save("srv_linux");
-  assert.equal(await preference("srv_win", dir).read(), "srv_linux");
-  assert.equal(await preference("srv_other", dir).read(), null);
-  await assert.rejects(file.save("../bad"));
-  await assert.rejects(file.save("srv_win"));
-  await writeFile(join(dir, ".relay-ports-srv_win.json"), '{"local":"srv_other","port":18080}');
+  assert.deepEqual(await file.read(), []);
+  const path = join(dir, ".relay-ports-srv_win.json");
+  await writeFile(path, JSON.stringify({ local: "srv_win", target: "srv_linux", port: 18080 }));
+  assert.deepEqual(await file.read(), [rule]);
+  const list = [rule, { ...rule, mapped: 18081, auto: false }];
+  await file.save(list);
+  assert.deepEqual(await preference("srv_win", dir).read(), list);
+  assert.deepEqual(await preference("srv_other", dir).read(), []);
+  await assert.rejects(file.save([{ ...rule, source: "../bad" }]));
+  await assert.rejects(file.save([{ ...rule, source: "srv_win" }]));
+  await writeFile(path, '{"local":"srv_other","port":18080}');
   await assert.rejects(file.read());
-  await file.save(null);
-  assert.equal(await file.read(), null);
+  await file.save([]);
+  assert.deepEqual(await file.read(), []);
+});
+
+test("local IPv4 listeners only; no established or non-loopback-only sockets", () => {
+  assert.deepEqual(parseListeners([
+    "0: 00000000:46A0 00000000:0000 0A",
+    "1: 0100007F:1F90 00000000:0000 0A",
+    "2: 0100007F:1F91 00000000:0000 01",
+    "3: 0200007F:1F92 00000000:0000 0A",
+  ].join("\n"), "linux"), [8080, 18080]);
+  assert.deepEqual(parseListeners("TCP 0.0.0.0:80 0.0.0.0:0 LISTENING\r\n" +
+    "TCP 127.0.0.1:80 0.0.0.0:0 LISTENING\r\nTCP 127.0.0.1:90 0.0.0.0:0 ESTABLISHED", "win32"), [80]);
+});
+
+test("manual input allows all valid ports; invalid or repeated destination rejected", () => {
+  for (const n of ["", "0", "65536", "1.5", "-80", "1e2", "80abc"]) assert.equal(portNumber(n), 0);
+  assert.equal(portNumber(" 65535 "), 65535);
+  assert.equal(portNumber("1"), 1);
+  assert.throws(() => validate("srv_win", [rule, rule]));
 });
 
 function setup() {
-  const local = { id: "srv_win", platform: "win32", target: "srv_linux", save: async () => true };
-  const remote = { id: "srv_linux", platform: "linux" };
+  const local = { id: "srv_win", platform: "win32", rules: [rule], save: async () => true };
+  const remote = { id: "srv_linux", platform: "linux", rules: [], save: async () => true };
   const sessions = [];
-  const registry = new Connections((local, remote) => {
+  const registry = new Connections((local, remote, route) => {
     const session = {
-      local, remote, active: false, stopped: false,
+      local, remote, route, active: false, stopped: false,
       async start() { this.active = true; },
       stop() { if (this.stopped) return; this.stopped = true; this.active = false; this.onStop(); },
     };
@@ -38,7 +64,7 @@ function setup() {
   return { registry, local, remote, sessions };
 }
 
-for (const order of ["windows", "linux"]) test("restore only the selected host, first: " + order, async () => {
+for (const order of ["windows", "linux"]) test("restore only selected host, first: " + order, async () => {
   const { registry: c, local, remote, sessions } = setup();
   c.add({ ...remote, id: "srv_unrelated" });
   c.add(order === "windows" ? local : remote);
@@ -49,10 +75,11 @@ for (const order of ["windows", "linux"]) test("restore only the selected host, 
   assert.ok(sessions[0].stopped);
   c.add({ ...remote });
   assert.equal(sessions.length, 2);
-  c.remove(remote); // stale cleanup must not close replacement
-  assert.ok(c.tunnel.active);
-  await c.stop();
-  assert.equal(local.target, null);
+  c.remove(remote);
+  const row = c.rows.get("srv_win:18080");
+  assert.ok(row.tunnel.active);
+  await c.change(row, "stop");
+  assert.equal(local.rules[0].auto, false);
   c.add({ ...remote });
   assert.equal(sessions.length, 2);
 });
@@ -61,28 +88,34 @@ test("retry backs off, stop cancels pending retry", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { registry: c, local, remote, sessions } = setup();
   c.add(local); c.add(remote);
-  c.tunnel.stop();
+  const row = c.rows.get("srv_win:18080");
+  row.tunnel.stop();
   t.mock.timers.tick(1999);
   assert.equal(sessions.length, 1);
   t.mock.timers.tick(1);
   assert.equal(sessions.length, 2);
-  c.tunnel.stop();
-  await c.stop();
+  row.tunnel.stop();
+  await c.change(row, "stop");
   t.mock.timers.tick(60000);
   assert.equal(sessions.length, 2);
 });
 
-test("disabling auto leaves an active tunnel open until stopped", async () => {
+test("independent rows, manual unknown port, reverse, remap, duplicate and delete", async () => {
   const { registry: c, local, remote, sessions } = setup();
   c.add(local); c.add(remote);
-  await c.setAuto(local, null);
-  assert.ok(c.tunnel.active);
-  c.remove(remote); c.add(remote);
-  assert.equal(sessions.length, 1);
-  await c.setAuto(local, remote.id);
-  assert.equal(sessions.length, 2);
+  assert.ok(await c.addRoute({ ...route, mapped: 18081, auto: false }));
+  assert.ok(await c.addRoute({ source: local.id, port: 59999, mapped: 18082, destination: remote.id, auto: true }));
+  assert.equal(sessions.length, 3);
+  assert.equal(await c.addRoute(route), false);
+  assert.equal(await c.addRoute({ ...route, source: local.id, destination: remote.id, mapped: 8888 }), false);
+  await c.change(c.rows.get("srv_win:18081"), "delete");
+  assert.equal(c.rows.size, 2);
+  assert.ok(sessions[1].stopped && sessions[0].active && sessions[2].active);
+  const row = c.rows.get("srv_win:18080");
+  await c.change(row, "auto");
+  assert.ok(row.tunnel.active);
   local.save = async () => { throw Error("disk"); };
-  await c.stop();
+  await c.change(row, "delete");
   assert.match(c.error, /disk/);
-  assert.equal(c.tunnel, undefined);
+  assert.ok(row.tunnel.active);
 });

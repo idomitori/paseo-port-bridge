@@ -1,57 +1,58 @@
 # Ports
 
-Windows 127.0.0.1:18080 → Linux 127.0.0.1:18080. No SSH or public URL.
-Install this directory on both trusted daemons (Paseo >=0.21.5). Both host
-entries must be running in one Desktop window. The Linux service must be
-reachable from its daemon. The plugin uses Paseo's current connection,
-not necessarily Relay. Local Windows processes can access the forwarded port.
-Use only trusted hosts and a non-sensitive test service.
+Private loopback TCP forwarding between two connected Paseo hosts. Install
+the same plugin on each participating trusted daemon (Paseo >=0.21.5). Keep
+the host entries connected in one Desktop window. Paseo chooses its active
+transport; this does not force Relay. The plugin does not use SSH or publish
+a URL. The source must be able to reach the service at 127.0.0.1. Any local
+process on the destination can access its forwarded ports.
 
 ## Usage
 
-Reload both plugins after updating. Open **Ports** on either host. Confirm
-the target (IDs are under **Диагностика**), then use **Подключить** for a
-temporary connection or enable **Автоподключение** to start and remember it.
-**Открыть в браузере** opens the loopback address in the system browser.
+Open **Ports** from any participating host. Paseo owns the screen header
+and host picker; they do not choose either endpoint. Choose **+ Добавить
+проброс**. Select the host running the service, enter its TCP port, choose
+where to listen, and optionally enter a different destination port. With
+just two hosts the other endpoint is preselected. A blank port maps 1:1.
 
-Auto-connect stores only the two server IDs and fixed port in
-`%USERPROFILE%\\.relay-ports-<Windows serverId>.json`. A new install has no
-saved target. When both entries appear, the saved pair connects without
-opening the panel. Failures retry after 2–30 seconds. Closing the panel does
-not disconnect. Disabling auto-connect leaves the current session open;
-**Остановить** closes it and removes the preference. Reconnecting creates
-new TCP connections; in-progress transfers cannot be resumed automatically.
-This requires a running Desktop client, not just the two daemons.
+The source picker reads IPv4 loopback/wildcard listening ports on demand
+from /proc/net/tcp on Linux or netstat on Windows. The list is advisory.
+Manual entry works if discovery fails, a Docker binding is missing, or a
+service has not started yet. A connected row means the tunnel is listening,
+not that the application is healthy. The browser link opens HTTP on the
+computer running Desktop. For other destinations use 127.0.0.1 on that host.
 
-Under **Диагностика**, **Измерить скорость** sends about 60 MiB plus framing and ACKs.
-It measures median DATA-to-ACK latency across five small packets each way,
-then tests windows 1, 4, 8 (2 MiB each) and 16, 32, 64 (8 MiB each).
-The rate is payload divided by elapsed time from first push to last ACK.
-These probes use the same Desktop pipe and sender credit algorithm, but
-never reach the HTTP server. Latency is not pure network RTT. The Linux
-plugin logs aggregate timings. Repeat runs to check variability.
+Each destination owns up to 32 rows, stored as server IDs, port numbers and
+auto flags in .relay-ports-<serverId>.json in its user's home directory.
+The prior single-port 18080 config is read as one automatic row. Its file
+is not rewritten until a change is saved. The same source can feed multiple
+ports. Destination port collisions and routing through another configured
+forward are rejected. Only TCP over 127.0.0.1, not UDP or IPv6.
 
-For a one-shot test without the UI, the Windows user can write a single
-ASCII line containing the Windows and Linux daemon IDs separated by a space
-to %USERPROFILE%\\.relay-ports-benchmark. The Windows plugin checks once a
-second. It consumes a matching regular file less than 60 seconds old, starts
-the named tunnel if idle and runs the test. This leaves the tunnel open
-until Stop. A different active tunnel is never replaced. No shell commands,
-custom ports or destination addresses are accepted. Use only one Desktop
-window for this experimental feature.
+**Авто** restores a row after startup/disconnect with a 2–30 s backoff.
+Disabling it leaves the current tunnel up. **Стоп** closes only that row
+and disables auto. **Ещё → Удалить** removes it after confirmation.
+Closing the screen does not stop forwarding. Reconnect does not restore
+in-flight TCP transfers. Use a single Desktop window for this prototype.
 
-## Transport
+## Diagnostics
 
-Host-specific entries share a registry in the Desktop JS realm. This is not
-a documented cross-host SDK guarantee. Each entry uses only its own host's
-subscription and RPC. The same 16-byte capability is checked for each frame;
-this is not isolation from other trusted plugins. TCP uses 16 blocks of up
-to 64 KiB in flight per direction per connection, up to 24 connections,
-120 s idle timeout. Numbered blocks are written in order. Only contiguous
-ACKs free slots. The listener waits up to 15 ms to combine OPEN with the
-first data; server-first protocols still get a standalone OPEN.
+**Ещё → Тест скорости** sends about 60 MiB plus framing and ACKs.
+Five small samples give median ACK per direction; windows 1, 4 and 8
+transfer 2 MiB each, 16, 32 and 64 transfer 8 MiB each. Rates use elapsed
+time from first push to last ACK. Probes do not reach the service. They
+are not raw network ping or capacity. The source logs aggregate timings.
+The Windows one-shot .relay-ports-benchmark request accepts the Windows and
+source server IDs (ASCII, separated by a space) for an existing 18080:18080
+row only. A matching request less than 60 seconds old starts that row if
+necessary and runs a test. It leaves the tunnel open until stopped.
 
-## Development
+## Transport and tests
 
-Use this folder's devDependencies for npm run typecheck. npm test requires
-Node 22.18+ and exercises loopback TCP and simulated RPC/subscribe delivery.
+Host entries share a registry in the Desktop JS realm, not a documented
+cross-host SDK guarantee. Each entry uses only its own host's RPC and
+subscriptions. Each tunnel uses a random session key, not isolation from
+other trusted plugins. TCP permits 16 ordered blocks of up to 64 KiB in
+flight per direction per connection, 24 connections per tunnel and a 120s
+idle timeout. OPEN may carry initial data within 15 ms. Use this folder's
+devDependencies for npm run typecheck. npm test requires Node 22.18+.

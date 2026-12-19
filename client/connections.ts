@@ -1,18 +1,20 @@
 import type { Host, Tunnel } from "./tunnel";
+import { conflict, same, slot, validate, type Rule, type Route } from "../shared/routes.ts";
 
-type Factory = (local: Host, remote: Host) => Tunnel;
+type Factory = (destination: Host, source: Host, route: Route) => Tunnel;
+export type Row = {
+  route: Route; tunnel?: Tunnel; attempts: number; retryAt: number;
+  timer?: ReturnType<typeof setTimeout>;
+};
 
-// Shared by the two host entries. No React mount, selected host or tab is
-// required for restoration. Losing an entry invalidates its old RPC closures.
+// Entries share the same Desktop realm. A destination + port has one owner.
+// Keep rows when a host goes offline; never reuse an old host's RPC closures.
 export class Connections {
   hosts = new Map<string, Host>();
-  tunnel?: Tunnel;
+  labels = new Map<string, string>();
+  rows = new Map<string, Row>();
   saving = false;
   error = "";
-  retryAt = 0;
-  private attempts = 0;
-  private timer?: ReturnType<typeof setTimeout>;
-  private paused = false;
   private create: Factory;
   constructor(create: Factory) { this.create = create; }
 
@@ -20,92 +22,109 @@ export class Connections {
     const old = this.hosts.get(host.id);
     if (old) this.remove(old);
     this.hosts.set(host.id, host);
-    this.restore();
+    this.labels.set(host.id, host.label);
+    this.preference(host, host.rules);
   }
-
   remove(host: Host) {
     if (this.hosts.get(host.id) !== host) return;
     this.hosts.delete(host.id);
-    const t = this.tunnel;
-    if (t && (host === t.local || host === t.remote)) {
-      this.cancel();
-      t.stop();
-      this.tunnel = undefined;
+    for (const row of this.rows.values()) {
+      if ([row.route.source, row.route.destination].includes(host.id)) this.release(row);
     }
   }
-
-  private cancel() {
-    clearTimeout(this.timer);
-    this.retryAt = 0;
-  }
-  private restore() {
-    if (this.paused || this.saving || this.retryAt || (this.tunnel && !this.tunnel.stopped)) return;
-    for (const local of this.hosts.values()) {
-      if (local.platform !== "win32" || !local.target) continue;
-      const remote = this.hosts.get(local.target);
-      if (remote?.platform === "linux") {
-        this.connect(local, remote);
-        return;
+  preference(host: Host, rules: Rule[]) {
+    if (this.hosts.get(host.id) !== host) return;
+    host.rules = rules;
+    const incoming = rules.map(rule => ({ ...rule, destination: host.id }));
+    for (const [id, row] of this.rows) {
+      if (row.route.destination !== host.id) continue;
+      const next = incoming.find(r => same(r, row.route));
+      if (!next) {
+        this.release(row);
+        this.rows.delete(id);
+      } else {
+        if (!next.auto) this.cancel(row);
+        row.route = next;
       }
     }
-  }
-
-  connect(local: Host, remote: Host, test = false) {
-    if (this.saving || local.platform !== "win32" || remote.platform !== "linux" ||
-        this.hosts.get(local.id) !== local || this.hosts.get(remote.id) !== remote) return;
-    if (local.target && local.target !== remote.id) return;
-    const current = this.tunnel;
-    if (current && !current.stopped) {
-      if (test && current.local === local && current.remote === remote) void current.test();
-      return;
+    for (const route of incoming) {
+      if (!this.rows.has(slot(route))) this.rows.set(slot(route), { route, retryAt: 0, attempts: 0 });
     }
-    this.cancel();
-    this.paused = false;
-    this.error = "";
-    const session = this.create(local, remote);
-    this.tunnel = session;
-    session.onStop = () => {
-      if (session !== this.tunnel || this.paused || local.target !== remote.id ||
-          this.hosts.get(local.id) !== local || this.hosts.get(remote.id) !== remote) return;
-      const ms = Math.min(30000, 2000 * 2 ** this.attempts++);
-      this.retryAt = Date.now() + ms;
-      this.timer = setTimeout(() => { this.retryAt = 0; this.restore(); }, ms);
-    };
-    void session.start(test).then(() => {
-      if (this.tunnel === session && session.active) this.attempts = 0;
-    });
-  }
-
-  preference(local: Host, target: string | null) {
-    if (this.hosts.get(local.id) !== local) return;
-    local.target = target;
-    if (!target) this.cancel();
-    else this.paused = false;
     this.restore();
   }
-
-  async setAuto(local: Host, target: string | null) {
-    if (this.saving) return;
+  private restore() {
+    for (const row of this.rows.values()) {
+      if (row.route.auto && !row.retryAt && (!row.tunnel || row.tunnel.stopped)) this.connect(row);
+    }
+  }
+  private cancel(row: Row) {
+    clearTimeout(row.timer);
+    row.retryAt = 0;
+  }
+  private release(row: Row) {
+    this.cancel(row);
+    const t = row.tunnel;
+    row.tunnel = undefined;
+    t?.stop();
+  }
+  connect(row: Row, test = false) {
+    const route = row.route;
+    const destination = this.hosts.get(route.destination);
+    const source = this.hosts.get(route.source);
+    if (!destination || !source || this.rows.get(slot(route)) !== row) return;
+    if (row.tunnel && !row.tunnel.stopped) {
+      if (test) void row.tunnel.test();
+      return;
+    }
+    const problem = conflict(route, [...this.rows.values()].filter(r => r !== row).map(r => r.route));
+    if (problem) { this.error = problem; return; }
+    this.cancel(row);
+    const t = this.create(destination, source, route);
+    row.tunnel = t;
+    t.onStop = () => {
+      if (row.tunnel !== t || !row.route.auto) return;
+      const ms = Math.min(30000, 2000 * 2 ** row.attempts++);
+      row.retryAt = Date.now() + ms;
+      row.timer = setTimeout(() => { row.retryAt = 0; this.restore(); }, ms);
+    };
+    void t.start(test).then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
+  }
+  private async save(destination: Host, rules: Rule[]) {
+    if (this.saving) return false;
     this.saving = true;
     this.error = "";
     try {
-      await local.save(target);
-      this.preference(local, target);
+      validate(destination.id, rules);
+      await destination.save(rules);
+      this.preference(destination, rules);
+      return true;
     } catch (e) {
-      this.error = "Настройка не сохранена на Windows: " + String(e);
-    } finally {
-      this.saving = false;
-      this.restore();
-    }
+      this.error = "Не удалось сохранить: " + String(e);
+      return false;
+    } finally { this.saving = false; }
   }
-
-  async stop() {
-    if (this.saving) return;
-    this.paused = true;
-    this.cancel();
-    const t = this.tunnel;
-    this.tunnel = undefined;
-    t?.stop();
-    if (t?.local.target) await this.setAuto(t.local, null);
+  async addRoute(route: Route) {
+    const dest = this.hosts.get(route.destination);
+    const problem = conflict(route, [...this.rows.values()].map(r => r.route));
+    if (!dest || !this.hosts.has(route.source) || problem) {
+      this.error = problem || "Один из хостов недоступен.";
+      return false;
+    }
+    const { destination, ...rule } = route;
+    if (!await this.save(dest, [...dest.rules, rule])) return false;
+    const added = this.rows.get(slot(route));
+    if (added && !route.auto) this.connect(added);
+    return true;
+  }
+  async change(row: Row, action: "auto" | "stop" | "delete") {
+    const { destination, mapped, auto } = row.route;
+    const host = this.hosts.get(destination);
+    if (!host || this.saving || this.rows.get(slot(row.route)) !== row) return;
+    if (action !== "stop" || auto) {
+      const rules = action === "delete" ? host.rules.filter(r => r.mapped !== mapped) :
+        host.rules.map(r => r.mapped === mapped ? { ...r, auto: !auto } : r);
+      if (!await this.save(host, rules)) return;
+    }
+    if (action !== "auto") this.release(row);
   }
 }
