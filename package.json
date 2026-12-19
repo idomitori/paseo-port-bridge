@@ -1,5 +1,7 @@
 {
-  "name": "relay-ports-poc",
+  "name": "paseo-port-bridge",
+  "version": "0.1.0",
+  "description": "Private TCP port forwarding between Paseo hosts.",
   "private": true,
   "type": "module",
   "scripts": {

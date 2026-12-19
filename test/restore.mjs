@@ -41,6 +41,12 @@ test("local IPv4 listeners only; no established or non-loopback-only sockets", (
     "TCP 127.0.0.1:80 0.0.0.0:0 LISTENING\r\nTCP 127.0.0.1:90 0.0.0.0:0 ESTABLISHED", "win32"), [80]);
 });
 
+test("macOS lsof names: numeric IPv4, wildcard, deduplication and invalid ports", () => {
+  const raw = ["p17", "n*:4200", "n127.0.0.1:8080", "n192.168.1.1:3000", "n*:4200",
+    "n[::1]:4000", "n*:0", "n*:65536", "n0.0.0.0:80", "n127.0.0.1:5000->127.0.0.1:6000"];
+  assert.deepEqual(parseListeners(raw.join("\n"), "darwin"), [80, 4200, 8080]);
+});
+
 test("manual input allows all valid ports; invalid or repeated destination rejected", () => {
   for (const n of ["", "0", "65536", "1.5", "-80", "1e2", "80abc"]) assert.equal(portNumber(n), 0);
   assert.equal(portNumber(" 65535 "), 65535);

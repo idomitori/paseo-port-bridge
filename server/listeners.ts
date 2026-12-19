@@ -12,6 +12,10 @@ export function parseListeners(raw: string, platform: string) {
     if (platform === "linux" && cols[3] === "0A") {
       const match = /^(?:0100007F|00000000):([0-9A-F]{4})$/i.exec(cols[1] ?? "");
       if (match) found.add(parseInt(match[1]!, 16));
+    } else if (platform === "darwin") {
+      // lsof -Fn: "n" records are numeric names (one per matching socket).
+      const match = /^n(?:127\.0\.0\.1|\*|0\.0\.0\.0):(\d+)$/.exec(line.trim());
+      if (match) found.add(Number(match[1]));
     } else if (platform === "win32" && cols[0] === "TCP" && cols[3] === "LISTENING") {
       const match = /^(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)$/.exec(cols[1] ?? "");
       if (match) found.add(Number(match[1]));
@@ -22,6 +26,17 @@ export function parseListeners(raw: string, platform: string) {
 
 export async function listeners() {
   if (process.platform === "linux") return parseListeners(await readFile("/proc/net/tcp", "utf8"), "linux");
+  if (process.platform === "darwin") {
+    try {
+      const { stdout } = await promisify(execFile)("/usr/sbin/lsof",
+        ["-nP", "-a", "-i4TCP", "-sTCP:LISTEN", "-Fn"], { timeout: 4000 });
+      return parseListeners(stdout, "darwin");
+    } catch (e) {
+      const error = e as { code?: number; stderr?: string };
+      if (error.code === 1 && !error.stderr?.trim()) return [];
+      throw e;
+    }
+  }
   if (process.platform === "win32") {
     const program = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "netstat.exe");
     const { stdout } = await promisify(execFile)(program, ["-an", "-p", "tcp"],

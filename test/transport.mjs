@@ -5,10 +5,6 @@ import { createServer, createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { endpoint } from "../server/endpoint.ts";
 import { pipe } from "../client/pipe.ts";
-import { watchRequest } from "../server/control.ts";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { diagnostics } from "../server/diagnostics.ts";
 import { benchmark } from "../client/benchmark.ts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -93,20 +89,6 @@ test("first payload travels with OPEN; server-first connection opens without dat
   assert.equal(frames[0].op, OPEN_DATA);
   assert.equal(Buffer.from(frames[0].data).toString(), "GET /");
   assert.equal(frames[1].op, OPEN);
-});
-
-test("local benchmark request must name this host and is consumed once", { timeout: 6000 }, async t => {
-  const dir = await mkdtemp(join(tmpdir(), "ports-"));
-  const file = join(dir, "request");
-  const seen = [];
-  const stop = watchRequest("srv_win", async target => { seen.push(target); }, file);
-  t.after(async () => { stop(); await rm(dir, { recursive: true, force: true }); });
-  await writeFile(file, "srv_other srv_linux");
-  await delay(1200);
-  assert.deepEqual(seen, []);
-  await writeFile(file, "srv_win srv_linux");
-  await delay(2100);
-  assert.deepEqual(seen, ["srv_linux"]);
 });
 
 test("benchmark in both directions: no TCP or traffic counters", async t => {

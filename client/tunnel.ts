@@ -91,7 +91,7 @@ export class Tunnel {
     this.route.window = window;
     if (this.active) await Promise.all([this.local.configure(this.key, window), this.remote.configure(this.key, window)]);
   }
-  async start(test: boolean, extended = false) {
+  async start() {
     const initial = this.route.window;
     const fail = (e: unknown) => this.stop(String(e));
     try {
@@ -108,7 +108,6 @@ export class Tunnel {
       this.status = "Connected";
       this.active = true;
       if (initial !== this.route.window) await this.configure(this.route.window ?? "auto");
-      if (test) await this.test(extended);
     } catch (e) { fail(e); }
   }
   async test(extended = false) {

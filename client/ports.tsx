@@ -22,6 +22,7 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
   const [adding, setAdding] = useState(false);
   const [expanded, setExpanded] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [openHere, setOpenHere] = useState("");
   const [width, setWidth] = useState(0);
   const hosts = useHosts();
   useEffect(() => {
@@ -112,13 +113,17 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
         </View>
       </View>
       {active && <View style={{ ...line, flexWrap: "wrap", gap: 14 }}>
-        {dest?.platform === "win32" && [...c.hosts.values()].filter(h => h.platform === "win32").length === 1 ?
-          <Pressable accessibilityRole="link" onPress={() => {
+        <Text selectable style={muted}>{address} on {name(route.destination)}</Text>
+        {openHere !== id ? button("Open here ↗", () => setOpenHere(id), "quiet") : <>
+          <Text style={muted}>Is this device {name(route.destination)}?</Text>
+          {button("Cancel", () => setOpenHere(""), "quiet")}
+          {button("Yes, open HTTP", () => {
+            setOpenHere("");
             void openExternalUrl("http://" + address + "/").catch(() => {
               c.error = "Open " + address + " on the destination host.";
             });
-          }}><Text style={{ ...muted, color: colors.accent }}>{address} ↗</Text></Pressable> :
-          <Text selectable style={muted}>{address} on {name(route.destination)}</Text>}
+          })}
+        </>}
         {stats && <Text style={muted}>TCP: {stats.count}    ↓ {volume(stats.down)}    ↑ {volume(stats.up)}</Text>}
       </View>}
       {t?.stopped && !!t.status && <Text selectable style={{ ...muted, color: colors.statusWarning }}>
@@ -179,7 +184,7 @@ export function Ports({ theme, layout, connections: c, hostError }: Props) {
         {!adding && button("+ Add forward", () => { c.error = ""; setAdding(true); }, "primary")}
       </View>
       {!!issue && <Text selectable style={{ ...text, color: colors.statusDanger }}>{issue}</Text>}
-      {c.hosts.size < 2 && <Text style={muted}>Connect two hosts with the Ports plugin to forward a port.</Text>}
+      {c.hosts.size < 2 && <Text style={muted}>Connect two hosts with Port Bridge to forward a port.</Text>}
       {adding && <Editor c={c} compact={compact} name={name} theme={theme} close={() => setAdding(false)} />}
       <View style={{ borderWidth: 1, borderRadius: 12, borderColor: colors.border, backgroundColor: colors.surface1 }}>
         {!compact && <View style={{ ...line, padding: 14 }}>

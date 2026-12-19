@@ -1,6 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
-import { watchRequest } from "./server/control";
 import { preference } from "./server/preference";
 import { listeners } from "./server/listeners";
 import { control, discover, link, measure, remember, report, send, tune } from "./shared/contracts";
@@ -47,9 +46,7 @@ export default function contribute(server: PluginServerContext) {
     await push({ type: "hello", id: self.serverId, label: self.label, platform: process.platform, rules });
     const notify = (rules: Rule[]) => push({ type: "preference", rules });
     observers.add(notify);
-    const stop = process.platform === "win32" ?
-      watchRequest(self.serverId, (target, extended) => push({ type: "benchmark", target, extended })) : undefined;
-    return () => { observers.delete(notify); stop?.(); };
+    return () => { observers.delete(notify); };
   });
   server.handle(link, async ({ side, key, port, peer, peerPort, window }, { push, signal, paseo }) => {
     let binding: Rule | undefined;
@@ -71,7 +68,7 @@ export default function contribute(server: PluginServerContext) {
     try {
       await channel.start();
       if (signal.aborted) cleanup();
-      else console.log("[ports]", side, port);
+      else console.log("[port-bridge]", side, port);
       return cleanup;
     } catch (error) {
       cleanup();
@@ -86,13 +83,13 @@ export default function contribute(server: PluginServerContext) {
     testing = true;
     try {
       const result = await get(key).sample(size, width, extended);
-      if (extended) console.log("[ports] limit", width, JSON.stringify(result));
+      if (extended) console.log("[port-bridge] limit", width, JSON.stringify(result));
       return result;
     } finally { testing = false; }
   });
   server.handle(report, ({ key, download, upload }) => {
     get(key);
-    console.log("[ports] diagnostic", JSON.stringify({ download, upload }));
+    console.log("[port-bridge] diagnostic", JSON.stringify({ download, upload }));
     return true;
   });
   return () => { for (const { channel } of sessions.values()) channel.stop(); };

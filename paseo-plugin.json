@@ -1,5 +1,6 @@
 {
-  "id": "relay-ports-poc",
-  "name": "Ports",
+  "id": "port-bridge",
+  "name": "Port Bridge",
+  "description": "Forward TCP ports privately between connected Paseo hosts.",
   "requirements": { "paseo": ">=0.21.5" }
 }

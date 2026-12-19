@@ -75,15 +75,12 @@ export class Connections {
     row.tunnel = undefined;
     t?.stop();
   }
-  connect(row: Row, test = false, extended = false) {
+  connect(row: Row) {
     const route = row.route;
     const destination = this.hosts.get(route.destination);
     const source = this.hosts.get(route.source);
     if (!destination || !source || this.rows.get(slot(route)) !== row) return;
-    if (row.tunnel && !row.tunnel.stopped) {
-      if (test) void row.tunnel.test(extended);
-      return;
-    }
+    if (row.tunnel && !row.tunnel.stopped) return;
     const problem = conflict(route, [...this.rows.values()].filter(r => r !== row).map(r => r.route));
     if (problem) { this.error = problem; return; }
     this.cancel(row);
@@ -95,7 +92,7 @@ export class Connections {
       row.retryAt = Date.now() + ms;
       row.timer = setTimeout(() => { row.retryAt = 0; this.restore(); }, ms);
     };
-    void t.start(test, extended).then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
+    void t.start().then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
   }
   private async save(destination: Host, rules: Rule[]) {
     if (this.saving) return false;

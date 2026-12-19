@@ -102,9 +102,9 @@ export function Editor({ c, theme, compact, name, close }: Props) {
         {visible.map(h => <Pressable key={h.id} accessibilityRole="button" onPress={() => pick(h.id)}
           style={{ ...row, padding: 9, flexWrap: "wrap" }}>
           <Text style={{ ...text, fontWeight: "600" }}>{name(h.id)}</Text>
-          <Text style={small}>{h.platform === "win32" ? "Windows" : h.platform} · {h.id}</Text>
+          <Text style={small}>{{ win32: "Windows", darwin: "macOS", linux: "Linux" }[h.platform] ?? h.platform} · {h.id}</Text>
         </Pressable>)}
-        {!visible.length && <Text style={small}>No matching hosts with the Ports plugin.</Text>}
+        {!visible.length && <Text style={small}>No matching hosts with Port Bridge.</Text>}
       </ScrollView>
     </View>}
     {from && !choose && <View style={{ gap: 8 }}>

@@ -30,7 +30,6 @@ export const control = defineSubscription({
   event: z.discriminatedUnion("type", [
     z.object({ type: z.literal("hello"), id: host, label: z.string(), platform: z.string(), rules }),
     z.object({ type: z.literal("preference"), rules }),
-    z.object({ type: z.literal("benchmark"), target: z.string(), extended: z.boolean() }),
   ]),
 });
 
