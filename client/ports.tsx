@@ -5,11 +5,11 @@ import type { RoutePanel, Row } from "./panel";
 import type { MobileController } from "./mobile";
 import { Editor } from "./editor";
 import { HostList, hostInfo, useInventory } from "./hosts";
-import type { Package } from "../shared/distribution";
+import type { Package, Profile } from "../shared/distribution";
 import { slot, origin } from "../shared/routes";
 import { AUTO_MAX, MAX_WINDOW } from "../shared/window";
 
-type Props = PluginScreenProps & { connections: RoutePanel; mobile?: MobileController; hostError(): string; getPackage?(): Promise<Package> };
+type Props = PluginScreenProps & { connections: RoutePanel; mobile?: MobileController; hostError(): string; getSourceId?(): string | undefined; getPackage?(profile?: Profile): Promise<Package> };
 function volume(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   return bytes < 1048576 ? (bytes / 1024).toFixed(1) + " KiB" : (bytes / 1048576).toFixed(1) + " MiB";
@@ -20,7 +20,7 @@ function explain(message: string, port: number) {
   return message;
 }
 
-export function Ports({ theme, layout, host, connections: c, mobile, hostError, getPackage }: Props) {
+export function Ports({ theme, layout, host, connections: c, mobile, hostError, getSourceId, getPackage }: Props) {
   const [, update] = useState(0);
   const [adding, setAdding] = useState(false);
   const [expanded, setExpanded] = useState("");
@@ -214,7 +214,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
           <Text style={text}>{name(h.id)}</Text>
           <Text selectable style={muted}>{hostInfo(h)}</Text>
         </View>)}
-      </View> : getPackage && <HostList agentHost={host.label} entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />)}
+      </View> : getPackage && <HostList sourceId={getSourceId?.() ?? host.id} agentHost={host.label} entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />)}
       {adding && <Editor c={c} entries={entries} manage={mobile ? undefined : () => setShowHosts(true)}
         compact={compact} name={name} theme={theme} close={() => setAdding(false)} />}
       {connected && <View style={{ borderWidth: 1, borderRadius: 12, borderColor: colors.border, backgroundColor: colors.surface1 }}>

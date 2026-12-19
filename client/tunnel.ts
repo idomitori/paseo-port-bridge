@@ -10,7 +10,7 @@ import { DATA, FIN, OPEN, RESET } from "../shared/wire";
 
 type Results = Awaited<ReturnType<typeof benchmark>>;
 export type Host = State & {
-  id: string; label: string; platform: string;
+  id: string; label: string; platform: string; version?: string;
   announce(peers: string[]): Promise<boolean>;
   respond(id: string, result?: string, error?: string): Promise<boolean>;
   createTunnel(local: Host, remote: Host, route: Route): Tunnel;
@@ -25,7 +25,7 @@ export type Host = State & {
 };
 
 export function hostApi(client: PluginClientContext,
-  identity: Pick<Host, "id" | "label" | "platform"> & State, token: string): Host {
+  identity: Pick<Host, "id" | "label" | "platform" | "version"> & State, token: string): Host {
   let announced = Promise.resolve(true);
   const host: Host = {
     ...identity,

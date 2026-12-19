@@ -1,10 +1,18 @@
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
+import { compareVersions, VERSION } from "../shared/distribution.ts";
 import type { PanelHost } from "./panel";
 
 export type Check = "Not installed" | "Plugins disabled" | "Plugin disabled" |
   "Installed · not ready" | "Check failed";
-export type Entry = { id: string; label: string; platform?: string; ready: boolean;
+export type Entry = { id: string; label: string; platform?: string; version?: string; ready: boolean;
   status: Check | "Ready" | "Offline" | "Connecting" | "Checking…" };
+
+export function canUpdate(h: Entry, sourceId: string) {
+  if (!h.ready || h.id === sourceId) return false;
+  if (!h.version) return true; // Pre-0.5: verify with a read-only check.
+  try { return compareVersions(VERSION, h.version) > 0; }
+  catch { return false; }
+}
 
 export function checkConfig(config: {
   pluginsEnabled?: boolean; plugins?: Record<string, { enabled?: boolean }>;
@@ -26,6 +34,6 @@ export function inventory(known: readonly PluginHostSummary[], live: ReadonlyMap
     const host = live.get(id);
     const state = status === "connecting" ? "Connecting" : status !== "online" ? "Offline" :
       host ? "Ready" : checks.get(id) ?? "Checking…";
-    return { id, label, platform: host?.platform, status: state, ready: state === "Ready" };
+    return { id, label, platform: host?.platform, version: host?.version, status: state, ready: state === "Ready" };
   });
 }

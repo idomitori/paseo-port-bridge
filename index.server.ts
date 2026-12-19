@@ -2,6 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
 import { preference } from "./server/preference";
 import { listeners } from "./server/listeners";
+import { VERSION } from "./shared/distribution";
 import { distribution } from "./server/distribution";
 import { registerAgents } from "./server/agents";
 import { Coordinator } from "./server/coordinator";
@@ -24,11 +25,11 @@ export default function contribute(server: PluginServerContext) {
     if (!entry) throw Error("Session closed");
     return entry.channel;
   }
-  server.handle(getDistribution, async (_, { paseo }) => {
+  server.handle(getDistribution, async ({ profile }, { paseo }) => {
     const { config } = await paseo.config.get();
     const entry = config.plugins?.["port-bridge"];
     if (entry?.source !== "directory") throw Error("A local Port Bridge installation is required as the source.");
-    return distribution((await paseo.hosts.list()).self.serverId, entry.path);
+    return distribution((await paseo.hosts.list()).self.serverId, entry.path, profile);
   });
   server.handle(discover, () => listeners());
   // A phone can reach a Desktop through the selected daemon. Do not join
@@ -59,7 +60,7 @@ export default function contribute(server: PluginServerContext) {
     const state = hub.join(client, push);
     const cleanup = () => hub.leave(client);
     try {
-      await push({ type: "hello", id: self.serverId, label: self.label, platform: process.platform, ...state });
+      await push({ type: "hello", id: self.serverId, label: self.label, platform: process.platform, version: VERSION, ...state });
       if (signal.aborted) cleanup();
       return cleanup;
     } catch (e) { cleanup(); throw e; }

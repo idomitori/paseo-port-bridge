@@ -52,7 +52,7 @@ export class MobileController extends RoutePanel {
         const old = this.hosts.get(h.id);
         // Keep the host identity stable while editing so polling doesn't
         // repeatedly trigger listener discovery or reset typed ports.
-        hosts.set(h.id, old && old.label === h.label && old.platform === h.platform ? old :
+        hosts.set(h.id, old && old.label === h.label && old.platform === h.platform && old.version === h.version ? old :
           { ...h, discover: () => this.api.discover(h.id) });
         this.labels.set(h.id, h.label);
       }

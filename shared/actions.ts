@@ -11,7 +11,7 @@ export type Action = {
 export type Query = Action | { op: "list" | "list_hosts"; overview?: boolean } | { op: "discover"; source: string };
 export type Traffic = { count: number; up: number; down: number };
 export type Overview = {
-  hosts: { id: string; label: string; platform: string }[];
+  hosts: { id: string; label: string; platform: string; version?: string }[];
   forwards: { route: Route; active: boolean; stats?: Traffic; retryMs?: number; error?: string; starting?: boolean }[];
 };
 export type State = { rules: Rule[]; owned: number[]; active: number[]; revision: number; halt?: number };

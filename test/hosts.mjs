@@ -8,7 +8,8 @@ import { EventEmitter } from "node:events";
 import { distribution } from "../server/distribution.ts";
 import { runtimeFiles } from "../shared/distribution.ts";
 import { inventory, checkConfig } from "../client/inventory.ts";
-import { receiver, install } from "../client/install.ts";
+import { minimum, install } from "../client/install.ts";
+import { receiver } from "../client/receiver.ts";
 
 const source = "srv_source", target = "srv_target";
 test("app host list includes missing and offline hosts, only a live bridge is ready", () => {
@@ -50,7 +51,7 @@ test("receiver refuses wrong daemon, prototype, duplicate and corrupted package;
     const execFileSync = (exe, args) => {
       const command = args.slice(0,2).join(" ");
       calls.push(command);
-      if (args[0] === "status") return JSON.stringify({serverId:id});
+      if (args[0] === "status") return JSON.stringify({serverId:id,daemonVersion:minimum});
       if (command === "plugin ls") return JSON.stringify(item ? [item] : []);
       if (command === "plugin install") item = {id:"port-bridge", path:join(home,args[2]), status:"running"};
       return JSON.stringify(item);
@@ -58,7 +59,8 @@ test("receiver refuses wrong daemon, prototype, duplicate and corrupted package;
     const load = name => name === "node:os" ? {homedir:()=>home} :
       name === "node:child_process" ? {execFileSync} : require(name);
     new Function("require","process","console","setTimeout",receiver)(load,
-      {argv:["node",target,pkg.sha256,String(data.length),JSON.stringify(runtimeFiles)],stdin,platform:"linux"},
+      {argv:["node",target,pkg.sha256,String(data.length),JSON.stringify(runtimeFiles),
+        JSON.stringify({mode:"install",version:pkg.version,profile:"runtime",minimum})],stdin,platform:"linux"},
       {log:s=>messages.push(s)}, () => ({unref(){}}));
     stdin.emit("data", data);
     return messages.at(-1);
@@ -70,7 +72,7 @@ test("receiver refuses wrong daemon, prototype, duplicate and corrupted package;
   assert.deepEqual(readdirSync(home),[]);
   assert.ok(!calls.includes("plugin install"));
   assert.equal(run(),"PB_RESULT:ok");
-  assert.deepEqual(calls.slice(-3),["plugin install","plugin ls","plugin reload"]);
+  assert.deepEqual(calls.slice(-3),["plugin install","plugin reload","plugin ls"]);
   const dirs = readdirSync(home);
   assert.equal(dirs.length,1);
   const copy = await distribution(target,join(home,dirs[0]));

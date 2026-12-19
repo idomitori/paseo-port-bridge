@@ -3,7 +3,7 @@ import { action, type Action, type Traffic } from "../shared/actions.ts";
 import { slot, type Route } from "../shared/routes.ts";
 import type { Mode } from "../shared/window";
 
-export type PanelHost = Pick<Host, "id" | "label" | "platform" | "discover">;
+export type PanelHost = Pick<Host, "id" | "label" | "platform" | "version" | "discover">;
 export type Row = {
   route: Route; tunnel?: Tunnel; attempts: number; retryAt: number;
   timer?: ReturnType<typeof setTimeout>; starting?: Promise<void>;

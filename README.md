@@ -43,10 +43,43 @@ needed. The source must be a directory installation. This copies the files
 currently on disk, including local edits. A checksum verifies transfer integrity,
 not the author's identity. Trust the source before installing.
 
-This does not enable plugins globally, replace an installation, or install
-updates automatically. If setup is interrupted, check **Settings → Plugins**
+A first-time install never enables plugins globally, replaces an installation or
+applies updates automatically. If setup is interrupted, check **Settings → Plugins**
 and refresh before retrying. Offline hosts cannot be inspected. An installed
 host may need a plugin reload before it appears as ready.
+
+## Versions and confirmed updates
+
+**Hosts** shows the running Port Bridge version reported by each ready host
+starting with 0.5.0. Mobile shows versions but cannot install code. Offline
+hosts and builds without version metadata are not assumed to be up to date.
+
+1. In Desktop, select a trusted, newer directory installation in the screen
+   header. It is the **source** of the update, not necessarily a route endpoint.
+2. In **Hosts**, choose **Update…** on an older host. Use **Check version…**
+   for an unversioned build. Choose a trusted workspace for the read-only
+   check. This uses a temporary terminal, Node.js and the local Paseo CLI.
+3. Review both hosts, versions, package digest and destination directory.
+   Only **Back up and update** replaces files. Reloading interrupts TCP
+   sessions; only Auto forwards reconnect. Wait for the new version and
+   **Ready**, then verify the application on the destination.
+
+Updates require an enabled, running, clean directory installation and a
+strictly newer stable version. The receiver checks the daemon ID, minimum
+Paseo version and file fingerprint again just before switching. Managed
+Git, npm and registry installs must use Paseo's own updater. Development
+checkouts with extra files, local changes or symlinks are not replaced.
+Port Bridge accepts its own installation receipts or the exact archived
+0.4.0 runtime and complete bundle. A complete target requires a complete
+source, including the allowlisted tests and lockfile. New runtime installs
+never include these files. A receipt detects accidental edits; neither a
+receipt nor a transfer hash authenticates the publisher.
+
+The old directory stays in a sibling `.port-bridge-backup-*/previous`
+folder. If reload or verification fails, the receiver attempts to restore
+the previous directory and reload it. After an interruption or a failed
+rollback, inspect the backup and **Settings → Plugins** before retrying.
+Route settings are separate from the plugin directory and are not rewritten.
 
 ## Usage
 

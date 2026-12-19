@@ -14,7 +14,7 @@ export const permissions = defineSettings({
   schema: z.object({ access: z.enum(["off", "read", "manage"]).default("read") }),
 });
 export const getDistribution = defineRpc({
-  name: "ports.distribution", input: z.object({}),
+  name: "ports.distribution", input: z.object({ profile: z.enum(["runtime", "bundle"]).optional() }),
   output: z.object({ source: host, version: z.string().regex(/^\d+\.\d+\.\d+$/),
     sha256: z.string().regex(/^[0-9a-f]{64}$/), payload: z.string().max(800000) }),
 });
@@ -42,7 +42,7 @@ const state = { rules, owned: z.array(port), active: z.array(port),
 export const control = defineSubscription({
   name: "ports.control.v7", input: z.object({ client: token }),
   event: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("hello"), id: host, label: z.string(), platform: z.string(), ...state }),
+    z.object({ type: z.literal("hello"), id: host, label: z.string(), platform: z.string(), version: z.string().optional(), ...state }),
     z.object({ type: z.literal("state"), ...state }),
     z.object({ type: z.literal("job"), id: z.string(), query, owner: z.boolean(), deadline: z.number() }),
   ]),
@@ -52,7 +52,7 @@ const count = z.number().int().nonnegative();
 export const overview = defineRpc({
   name: "ports.mobile.overview", input: z.object({}),
   output: z.object({
-    hosts: z.array(z.object({ id: host, label: z.string(), platform: z.string() })).max(256),
+    hosts: z.array(z.object({ id: host, label: z.string(), platform: z.string(), version: z.string().optional() })).max(256),
     forwards: z.array(z.object({
       route: rule.extend({ destination: host }), active: z.boolean(),
       stats: z.object({ count, up: count, down: count }).optional(),

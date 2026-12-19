@@ -126,7 +126,7 @@ export class Connections extends RoutePanel {
   }
   private overview(): Overview {
     return {
-      hosts: [...this.hosts.values()].map(({ id, label, platform }) => ({ id, label, platform })),
+      hosts: [...this.hosts.values()].map(({ id, label, platform, version }) => ({ id, label, platform, version })),
       forwards: [...this.rows.values()].map(row => {
         const t = row.tunnel;
         return { route: row.route, active: this.active(row), stats: t?.active ? t.stats() : undefined,
@@ -140,7 +140,7 @@ export class Connections extends RoutePanel {
     const q = job.query;
     if (Date.now() > job.deadline) throw Error("Expired command.");
     if (q.op === "list_hosts") return JSON.stringify({ current: host.id,
-      hosts: [...this.hosts.values()].map(h => ({ id: h.id, label: h.label, platform: h.platform })) });
+      hosts: [...this.hosts.values()].map(h => ({ id: h.id, label: h.label, platform: h.platform, version: h.version })) });
     if (q.op === "list" && q.overview) return JSON.stringify(this.overview());
     if (q.op === "list") return JSON.stringify({ forwards: [...this.rows.values()].map(row => ({
       ...row.route, active: this.active(row), online: this.hosts.has(row.route.destination) })) });

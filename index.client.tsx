@@ -62,7 +62,7 @@ export default function contribute(client: PluginClientContext) {
   watch();
 
   function Screen(props: PluginScreenProps) {
-    return <Ports {...props} getPackage={() => client.rpc(getDistribution, {})} connections={registry} hostError={() => error} />;
+    return <Ports {...props} getSourceId={() => self?.id} getPackage={profile => client.rpc(getDistribution, { profile })} connections={registry} hostError={() => error} />;
   }
   register(Screen);
   return () => {
