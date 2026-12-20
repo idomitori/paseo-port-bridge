@@ -10,7 +10,7 @@ import { control, getDistribution } from "./shared/contracts";
 
 // Bump for incompatible in-memory contracts. A reloaded host supplies its
 // own tunnel factory so an older sibling cannot pin the old transport code.
-const scope = globalThis as typeof globalThis & { __portBridgeV4?: Connections };
+const scope = globalThis as typeof globalThis & { __portBridgeV5?: Connections };
 
 export default function contribute(client: PluginClientContext) {
   function register(Component: (props: PluginScreenProps) => React.ReactElement) {
@@ -25,7 +25,7 @@ export default function contribute(client: PluginClientContext) {
     register(props => <MobileScreen key={props.host.id} {...props} client={client} />);
     return () => {};
   }
-  const registry = scope.__portBridgeV4 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
+  const registry = scope.__portBridgeV5 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
   let self: Host | undefined;
   let error = "";
   let disposed = false;
@@ -76,6 +76,6 @@ export default function contribute(client: PluginClientContext) {
     clearTimeout(reconnect);
     unregister();
     sub?.();
-    if (!registry.hosts.size && scope.__portBridgeV4 === registry) delete scope.__portBridgeV4;
+    if (!registry.hosts.size && scope.__portBridgeV5 === registry) delete scope.__portBridgeV5;
   };
 }

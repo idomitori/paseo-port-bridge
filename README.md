@@ -150,6 +150,20 @@ and disables auto. **More → Delete** removes it after confirmation.
 and transfer settings. Closing the screen does not stop forwarding. Reconnect does not restore
 in-flight TCP transfers.
 
+### Change a destination port
+
+On Desktop or mobile, expand **More**, edit **Destination port** and select
+**Apply**. **Reset** discards your draft. To return to a 1:1 mapping, enter
+the source port. This changes neither the source nor the destination host.
+Auto-connect and the transfer window are preserved. A stopped forward stays
+stopped; a manual listener stays active without enabling Auto.
+
+For a live forward, Port Bridge binds the replacement on the destination
+before saving. If the bind or save fails, the old listener remains in place.
+On success, new connections use the new port. Existing TCP connections
+can finish on the original port without restarting the tunnel. Other
+connected windows receive the new mapping. Use 0.6.0 or newer throughout.
+
 ## Multiple windows
 
 Keep both endpoints connected in at least one Desktop window. Each destination

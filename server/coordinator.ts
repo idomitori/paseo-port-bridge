@@ -5,6 +5,8 @@ import type { Rule } from "../shared/routes";
 
 type Client = { peers: Set<string>; push(event: Update): Promise<void> };
 type Pending = { client: string; finish(value?: string, error?: string): void };
+type Move = { commit(): boolean; cancel(): void };
+type PrepareMove = (from: number, to: number) => Promise<Move>;
 type Store = { read(): Promise<Rule[]>; save(rules: Rule[]): Promise<void> };
 
 // The destination owns the file and listener. A Desktop can own a route only
@@ -21,7 +23,11 @@ export class Coordinator {
   private active = new Set<number>();
   private initialized?: Promise<void>;
   private close: (port: number) => void;
-  constructor(close: (port: number) => void) { this.close = close; }
+  private prepareMove?: PrepareMove;
+  constructor(close: (port: number) => void, prepareMove?: PrepareMove) {
+    this.close = close;
+    this.prepareMove = prepareMove;
+  }
 
   async load(store: Store) {
     await (this.initialized ??= store.read().then(rules => { this.rules = rules; })
@@ -55,7 +61,7 @@ export class Coordinator {
     return { rules: this.rules, active: [...this.active], revision: this.revision,
       owned: [...this.owners].filter(([, owner]) => owner === id).map(([port]) => port) };
   }
-  private publish(halt?: number) {
+  private publish(halt?: number, moved?: State["moved"]) {
     for (const [port, owner] of this.owners) {
       const rule = this.rules.find(r => r.mapped === port);
       if (!rule || !this.clients.get(owner)?.peers.has(rule.source)) {
@@ -72,7 +78,7 @@ export class Coordinator {
     }
     this.revision++;
     for (const [id, c] of this.clients)
-      void c.push({ type: "state", ...this.state(id), halt }).catch(() => this.leave(id));
+      void c.push({ type: "state", ...this.state(id), halt, moved }).catch(() => this.leave(id));
   }
   binding(id: string, mapped: number, peer: string, port: number) {
     return this.owners.get(mapped) === id && this.rules.find(r =>
@@ -119,18 +125,35 @@ export class Coordinator {
   async command(a: Action, store: Store, signal: AbortSignal, checkNewPort?: (port: number) => Promise<void>) {
     if (this.busy) throw Error("Another command is in progress. Refresh and retry.");
     this.busy = true;
+    let move: Move | undefined;
     try {
       await this.load(store);
       const next = editRules(this.rules, a);
       const start = a.op === "forward" || a.op === "start";
       if (start && !this.select([a.source])) throw Error("Source host unavailable.");
-      if (next.length > this.rules.length && checkNewPort) await checkNewPort(a.mapped);
+      // editRules validates both the old identity and the new port.
+      const mapped = a.op === "remap" ? a.newMapped! : a.mapped;
+      const moved = a.op === "remap" ? { from: a.mapped, to: mapped } : undefined;
+      if (moved || next.length > this.rules.length) await checkNewPort?.(mapped);
+      if (moved && this.active.has(a.mapped)) {
+        if (!this.prepareMove) throw Error("Live remapping is unavailable on this host.");
+        move = await this.prepareMove(a.mapped, mapped);
+      }
       const current = await store.read();
       if (JSON.stringify(this.rules) !== JSON.stringify(current))
         throw Error("Settings changed on disk. Reload Port Bridge.");
       if (signal.aborted) throw Error("Command canceled.");
       if (JSON.stringify(next) !== JSON.stringify(current)) await store.save(next);
       this.rules = next;
+      // No awaits between committing the socket and publishing its new
+      // identity. If the owner disconnected, normal Auto election applies.
+      if (moved && move?.commit()) {
+        this.active.delete(a.mapped);
+        this.active.add(mapped);
+        const owner = this.owners.get(a.mapped)!;
+        this.owners.delete(a.mapped);
+        this.owners.set(mapped, owner);
+      }
       const halt = a.op === "stop" || a.op === "remove";
       if (start && !this.active.has(a.mapped)) this.manual.add(a.mapped);
       if (halt) {
@@ -138,16 +161,20 @@ export class Coordinator {
         this.active.delete(a.mapped);
         this.close(a.mapped);
       }
-      this.publish(halt ? a.mapped : undefined);
+      this.publish(halt ? a.mapped : undefined, moved);
       if (a.op === "speed_test") return this.request(a, signal, true);
       if (start && !this.active.has(a.mapped)) {
         await this.request(a, signal, true);
         if (!this.active.has(a.mapped)) throw Error("Listener is not active. Check the saved route.");
       }
-      return JSON.stringify({ destination: a.destination, mapped: a.mapped,
-        address: this.active.has(a.mapped) ? "127.0.0.1:" + a.mapped : undefined,
-        rule: next.find(r => r.mapped === a.mapped) ?? null, active: this.active.has(a.mapped) });
-    } finally { this.manual.delete(a.mapped); this.busy = false; }
+      return JSON.stringify({ destination: a.destination, mapped,
+        address: this.active.has(mapped) ? "127.0.0.1:" + mapped : undefined,
+        rule: next.find(r => r.mapped === mapped) ?? null, active: this.active.has(mapped) });
+    } finally {
+      move?.cancel();
+      this.manual.delete(a.mapped);
+      this.busy = false;
+    }
   }
   dispose() {
     this.clients.clear();

@@ -39,6 +39,9 @@ export abstract class RoutePanel {
     if (this.rows.has(slot(r))) { this.error = "Destination port already configured."; this.changed(); return false; }
     return this.submit({ ...action("forward", r), auto: r.auto, window: r.window });
   }
+  remap(row: Row, newMapped: number) {
+    return this.submit({ ...action("remap", row.route), newMapped });
+  }
   setWindow(row: Row, window: Mode) {
     return this.submit({ ...action("configure", row.route), window });
   }

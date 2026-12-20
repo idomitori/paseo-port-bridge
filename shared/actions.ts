@@ -1,12 +1,12 @@
 import type { Mode } from "./window";
 import type { Rule, Route } from "./routes";
-import { validate } from "./routes.ts";
+import { validPort, validate } from "./routes.ts";
 
 export type Action = {
-  op: "forward" | "start" | "stop" | "remove" | "configure" | "speed_test";
+  op: "forward" | "start" | "stop" | "remove" | "configure" | "speed_test" | "remap";
   destination: string; mapped: number;
   source: string; port: number;
-  auto?: boolean; window?: Mode; extended?: boolean;
+  auto?: boolean; window?: Mode; extended?: boolean; newMapped?: number;
 };
 export type Query = Action | { op: "list" | "list_hosts"; overview?: boolean } | { op: "discover"; source: string };
 export type Traffic = { count: number; up: number; down: number };
@@ -14,7 +14,7 @@ export type Overview = {
   hosts: { id: string; label: string; platform: string; version?: string }[];
   forwards: { route: Route; active: boolean; stats?: Traffic; retryMs?: number; error?: string; starting?: boolean }[];
 };
-export type State = { rules: Rule[]; owned: number[]; active: number[]; revision: number; halt?: number };
+export type State = { rules: Rule[]; owned: number[]; active: number[]; revision: number; halt?: number; moved?: { from: number; to: number } };
 export type Job = { type: "job"; id: string; owner: boolean; query: Query; deadline: number };
 export type Update = Job | ({ type: "state" } & State);
 
@@ -28,6 +28,11 @@ export function editRules(before: Rule[], a: Action) {
     throw Error("Specify auto or window.");
   const rules = before.slice();
   if (!old) rules.push({ source, port, mapped, auto: a.auto ?? true, window: a.window });
+  else if (a.op === "remap") {
+    if (a.newMapped === undefined || !validPort(a.newMapped) || a.newMapped === mapped)
+      throw Error("Choose a different destination port between 1 and 65535.");
+    rules[before.indexOf(old)] = { ...old, mapped: a.newMapped };
+  }
   else if (a.op === "remove") rules.splice(before.indexOf(old), 1);
   else if (a.op === "stop") rules[before.indexOf(old)] = { ...old, auto: false };
   else if (a.op === "configure") rules[before.indexOf(old)] = {

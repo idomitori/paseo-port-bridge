@@ -51,14 +51,22 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
     socket.on("readable", pump);
   }
 
-  const listener = side === "listen" ? createServer({ allowHalfOpen: true }, socket => {
-    if (closed || peers.size >= 24 || next >= PROBE - 1) return socket.destroy();
-    attach(++next, socket);
-  }) : undefined;
+  function makeListener() {
+    const server = createServer({ allowHalfOpen: true }, socket => {
+      // A replacement may be bound while settings are being saved. Only
+      // the committed listener may attach new sockets to this session.
+      if (closed || server !== listener || peers.size >= 24 || next >= PROBE - 1) return socket.destroy();
+      attach(++next, socket);
+    });
+    return server;
+  }
+  let listener = side === "listen" ? makeListener() : undefined;
+  let staged: ReturnType<typeof makeListener> | undefined;
   function stop() {
     if (closed) return;
     closed = true;
     probes.stop();
+    staged?.close();
     listener?.close();
     for (const { socket } of peers.values()) socket.destroy();
     peers.clear();
@@ -66,8 +74,9 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
   async function start(signal?: AbortSignal) {
     if (signal?.aborted) stop();
     if (closed) throw Error("Listener startup canceled");
-    if (!listener) return;
-    const server = listener;
+    if (listener) await bind(listener, port, signal);
+  }
+  async function bind(server: ReturnType<typeof makeListener>, target: number, signal?: AbortSignal) {
     await new Promise<void>((resolve, reject) => {
       function cleanup() {
         server.off("listening", ready);
@@ -80,16 +89,43 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
       function ready() {
         if (closed) return canceled();
         cleanup();
-        server.on("error", () => { if (!closed) { stop(); onFailure?.(); } });
+        server.on("error", () => {
+          if (server !== listener) { server.close(); return; }
+          if (!closed) { stop(); onFailure?.(); }
+        });
         resolve();
       }
       signal?.addEventListener("abort", stop, { once: true });
       server.once("close", canceled);
       server.once("error", failed);
       server.once("listening", ready);
-      try { server.listen({ host, port, exclusive: true }); }
+      try { server.listen({ host, port: target, exclusive: true }); }
       catch (e) { cleanup(); reject(e); }
     });
+  }
+  async function prepareMove(target: number) {
+    if (!listener?.listening || staged || closed) throw Error("Listener changed. Refresh and retry.");
+    const previous = listener;
+    const candidate = staged = makeListener();
+    function cancel() {
+      if (staged !== candidate) return;
+      staged = undefined;
+      if (candidate.listening) candidate.close();
+    }
+    try { await bind(candidate, target); }
+    catch (e) { cancel(); throw e; }
+    return {
+      cancel,
+      commit() {
+        if (closed || staged !== candidate || !candidate.listening) return false;
+        staged = undefined;
+        listener = candidate;
+        // close() stops accepting immediately, but leaves accepted TCP
+        // connections attached to the existing session until they drain.
+        previous.close();
+        return true;
+      },
+    };
   }
   async function receive(bytes: Uint8Array) {
     if (closed) throw Error("Session closed");
@@ -132,5 +168,5 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
       peer.pump();
     }
   }
-  return { start, receive, stop, checkSession, configure, sample: probes.sample, address: () => listener?.address() };
+  return { start, prepareMove, receive, stop, checkSession, configure, sample: probes.sample, address: () => listener?.address() };
 }

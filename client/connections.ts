@@ -86,6 +86,22 @@ export class Connections extends RoutePanel {
     host.revision = state.revision;
     host.owned = state.owned;
     host.active = state.active;
+    if (state.moved) {
+      const { from, to } = state.moved;
+      const key = host.id + ":" + from;
+      const row = this.rows.get(key);
+      const next = state.rules.find(r => r.mapped === to);
+      if (row && next && row.route.source === next.source && row.route.port === next.port) {
+        // Keep the live tunnel (including counters and existing sockets)
+        // and preserve the row's position when the destination renames it.
+        if (!state.active.includes(to) || !state.owned.includes(to)) this.release(row);
+        this.cancel(row);
+        row.attempts = 0;
+        row.route = { ...row.route, mapped: to };
+        if (row.tunnel) row.tunnel.route.mapped = to;
+        this.rows = new Map([...this.rows].map(([id, value]) => [id === key ? slot(row.route) : id, value]));
+      }
+    }
     for (const row of this.rows.values()) {
       const r = row.route;
       if (r.destination !== host.id) continue;
@@ -177,6 +193,14 @@ export class Connections extends RoutePanel {
       if (!this.hosts.has(a.source)) throw Error("Source host offline.");
       const r: Route = { source: a.source, destination: a.destination, port: a.port, mapped: a.mapped, auto: a.auto ?? true };
       const problem = conflict(r, [...this.rows.values()].map(item => item.route).filter(x => !same(r, x)));
+      if (problem) throw Error(problem);
+    }
+    if (a.op === "remap") {
+      const old = this.rows.get(a.destination + ":" + a.mapped);
+      if (!old || old.route.source !== a.source || old.route.port !== a.port)
+        throw Error("Forward changed. Refresh and try again.");
+      const problem = conflict({ ...old.route, mapped: a.newMapped! },
+        [...this.rows.values()].filter(r => r !== old).map(r => r.route));
       if (problem) throw Error(problem);
     }
     return dest.command(a);

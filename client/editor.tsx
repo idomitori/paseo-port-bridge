@@ -3,7 +3,7 @@ import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { watchPicker } from "./web";
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import type { PanelHost, RoutePanel } from "./panel";
+import type { PanelHost, RoutePanel, Row } from "./panel";
 import type { Entry } from "./inventory";
 import { conflict, portNumber, slot } from "../shared/routes";
 
@@ -65,6 +65,62 @@ function useDestinationPort(host: PanelHost | undefined, port: number) {
     result && result.host === host && result.port === port && result.revision === revision ?
       result.status : "checking";
   return { status, refresh: () => recheck(n => n + 1) };
+}
+
+export function PortMapping({ c, row, name, compact, theme, onSaved }: {
+  c: RoutePanel; row: Row; name: string; compact: boolean;
+  theme: PluginScreenProps["theme"]; onSaved(): void;
+}) {
+  const { route } = row;
+  const [value, setValue] = useState(String(route.mapped));
+  const mapped = portNumber(value);
+  const changed = mapped !== route.mapped;
+  const destination = c.hosts.get(route.destination);
+  const problem = !mapped ? "Enter a port between 1 and 65535." :
+    !destination ? "Destination host offline." : changed ?
+      conflict({ ...route, mapped }, [...c.rows.values()].filter(item => item !== row).map(item => item.route)) : "";
+  const check = useDestinationPort(destination, changed && !problem ? mapped : 0);
+  const warning = problem || (check.status === "busy" ? "Port " + mapped + " is in use on " + name + "." : "");
+  const checking = check.status === "checking";
+  const disabled = !changed || !!warning || checking || c.saving || !!row.tunnel?.busy;
+  const colors = theme.colors;
+  const height = compact ? 44 : 34;
+  const text = { color: colors.foreground, fontSize: theme.fontSize?.base ?? 14 };
+  async function apply() {
+    if (!disabled && await c.remap(row, mapped)) onSaved();
+  }
+  return <View style={{ gap: 6 }}>
+    <Text style={{ ...text, fontWeight: "600" }}>Destination port</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+      <TextInput accessibilityLabel={"Destination port on " + name} keyboardType="numeric"
+        value={value} onChangeText={setValue} onSubmitEditing={() => void apply()} selectTextOnFocus
+        editable={!!destination && !c.saving} style={{ ...text, minHeight: height, width: 96, paddingHorizontal: 10,
+          backgroundColor: colors.surface1, borderRadius: 6, borderWidth: 1,
+          borderColor: warning ? colors.statusDanger : colors.border }} />
+      <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
+        onPress={() => void apply()} style={{ minHeight: height, minWidth: 86, paddingHorizontal: 10,
+          justifyContent: "center", alignItems: "center", borderRadius: 6,
+          backgroundColor: changed ? colors.accent : colors.surface2, opacity: disabled ? 0.6 : 1 }}>
+        <Text style={{ ...text, fontWeight: "600", color: changed ? colors.accentForeground : colors.foreground }}>
+          {checking ? "Checking…" : "Apply"}
+        </Text>
+      </Pressable>
+      {changed && <Pressable accessibilityRole="button" disabled={c.saving}
+        style={{ minHeight: height, justifyContent: "center" }} onPress={() => setValue(String(route.mapped))}>
+        <Text style={text}>Reset</Text>
+      </Pressable>}
+    </View>
+    {(!!warning || check.status === "unknown") && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <Text accessibilityLiveRegion="polite" style={{ ...text, flex: 1, color: warning ? colors.statusDanger : colors.statusWarning }}>
+        {warning || "Port check unavailable. You can still try applying the change."}
+      </Text>
+      {(check.status === "busy" || check.status === "unknown") &&
+        <Pressable accessibilityRole="button" disabled={c.saving} onPress={check.refresh}
+          style={{ minHeight: height, justifyContent: "center" }}>
+          <Text style={{ ...text, color: colors.accent }}>Recheck</Text>
+        </Pressable>}
+    </View>}
+  </View>;
 }
 
 export function Editor({ c, entries, manage, theme, compact, inline, name, close, viewport }: Props) {

@@ -31,14 +31,14 @@ export const send = defineRpc({
 });
 
 const action = z.object({
-  op: z.enum(["forward", "start", "stop", "remove", "configure", "speed_test"]),
+  op: z.enum(["forward", "start", "stop", "remove", "configure", "speed_test", "remap"]),
   source: host, destination: host, mapped: port, port, auto: z.boolean().optional(),
-  window: mode.optional(), extended: z.boolean().optional(),
+  window: mode.optional(), extended: z.boolean().optional(), newMapped: port.optional(),
 });
 const query = z.union([action, z.object({ op: z.enum(["list_hosts", "list"]), overview: z.boolean().optional() }),
   z.object({ op: z.literal("discover"), source: host })]);
 const state = { rules, owned: z.array(port), active: z.array(port),
-  revision: z.number().int(), halt: port.optional() };
+  revision: z.number().int(), halt: port.optional(), moved: z.object({ from: port, to: port }).optional() };
 export const control = defineSubscription({
   name: "ports.control.v7", input: z.object({ client: token }),
   event: z.discriminatedUnion("type", [
@@ -65,7 +65,7 @@ export const mobileDiscover = defineRpc({
 });
 export const mobileCommand = defineRpc({
   name: "ports.mobile.command",
-  input: action.omit({ extended: true }).extend({ op: z.enum(["forward", "start", "stop", "remove", "configure"]) }),
+  input: action.omit({ extended: true }).extend({ op: z.enum(["forward", "start", "stop", "remove", "configure", "remap"]) }),
   output: z.boolean(),
 });
 export const presence = defineRpc({

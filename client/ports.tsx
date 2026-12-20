@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { RoutePanel, Row } from "./panel";
 import type { MobileController } from "./mobile";
-import { actionsWidth, AutoSwitch, Editor, portWidth } from "./editor";
+import { actionsWidth, AutoSwitch, Editor, PortMapping, portWidth } from "./editor";
 import { HostList, hostInfo, useInventory } from "./hosts";
 import type { Package, Profile } from "../shared/distribution";
 import { slot, origin } from "../shared/routes";
@@ -130,6 +130,8 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
       </Text>}
       {show && <View style={{ backgroundColor: colors.surface0, borderRadius: 8, padding: 12, gap: 12 }}>
         <Text selectable style={muted}>{name(route.source)} · {route.source}{"\n"}{name(route.destination)} · {route.destination}</Text>
+        <PortMapping c={c} row={row} name={name(route.destination)} compact={compact} theme={theme}
+          onSaved={() => { setExpanded(""); setConfirm(""); }} />
         <Text style={{ ...text, fontWeight: "600" }}>Transfer window</Text>
         <View style={{ ...line, flexWrap: "wrap" }}>
           {(["auto", 8, 16, 32, 64, 128, MAX_WINDOW] as const).map(mode => {

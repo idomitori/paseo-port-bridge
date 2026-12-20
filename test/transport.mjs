@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
+import { Coordinator } from "../server/coordinator.ts";
 import { endpoint } from "../server/endpoint.ts";
 import { pipe } from "../client/pipe.ts";
 import { diagnostics } from "../server/diagnostics.ts";
@@ -66,10 +67,55 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
   socket.write("ready");
   const [reply] = await once(socket, "data");
   assert.equal(reply.toString(), "ready");
+  await assert.rejects(local.prepareMove(echo.address().port), { code: "EADDRINUSE" });
+  assert.equal(local.address().port, port);
+  const move = await local.prepareMove(0);
+  assert.equal(move.commit(), true);
+  move.cancel(); // coordinator cleanup must not close a committed listener
+  assert.notEqual(local.address().port, port);
+  const next = createConnection({ port:local.address().port, host });
+  for (const s of [socket,next]) {
+    s.write("still connected");
+    assert.equal((await once(s,"data"))[0].toString(),"still connected");
+  }
+  next.destroy();
   const closed = once(socket, "close");
   local.stop();
   await closed;
   assert.equal(local.address(), null);
+});
+
+test("failed settings save releases the candidate but keeps the original listener", { timeout:5000 }, async t => {
+  const make = port => endpoint("listen", randomBytes(16), async () => {}, port);
+  const listener = make(0), spare = make(0);
+  t.after(() => { listener.stop(); spare.stop(); });
+  await listener.start();
+  await spare.start();
+  const mapped = listener.address().port, newMapped = spare.address().port;
+  spare.stop();
+  const rule = { source:"srv_linux", port:5173, mapped, auto:true };
+  const signal = new AbortController().signal;
+  const command = { op:"remap", destination:"srv_win", ...rule, newMapped };
+  const hub = new Coordinator(() => listener.stop(), async (from,to) => {
+    assert.equal(from,mapped);
+    return listener.prepareMove(to);
+  });
+  const store = { read:async()=>[rule], save:async()=>{
+    assert.equal(listener.address().port,mapped);
+    await assert.rejects(make(newMapped).start(), {code:"EADDRINUSE"});
+    await assert.rejects(hub.command(command,store,signal),/in progress/);
+    throw Error("Disk full");
+  }};
+  await hub.load(store);
+  hub.join("owner",async()=>{});
+  hub.peers("owner",[rule.source]);
+  hub.listening(mapped,true);
+  await assert.rejects(hub.command(command,store,signal),/Disk full/);
+  assert.equal(listener.address().port,mapped);
+  assert.deepEqual(hub.join("observer",async()=>{}).active,[mapped]);
+  const reclaimed = make(newMapped);
+  t.after(()=>reclaimed.stop());
+  await reclaimed.start();
 });
 
 test("immediate stop or abort settles bind and releases the port", { timeout: 2000 }, async () => {

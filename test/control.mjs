@@ -15,12 +15,24 @@ const store = () => ({
 async function setup({ fail = false } = {}) {
   const saved = store();
   const sockets = new Map();
-  const hub = new Coordinator(p => sockets.delete(p));
+  const hub = new Coordinator(p => sockets.delete(p), async (from,to) => {
+    const owner = sockets.get(from);
+    assert.ok(owner);
+    return {
+      commit() {
+        if (sockets.get(from) !== owner) return false;
+        sockets.delete(from);
+        sockets.set(to,owner);
+        return true;
+      },
+      cancel() {},
+    };
+  });
   await hub.load(saved);
   const started = [];
   function desktop(id) {
     const c = new Connections((local, remote, route) => ({
-      active:false, stopped:false, async configure() {},
+      route, active:false, stopped:false, async configure() {},
       async start() {
         started.push(id);
         if (fail) { this.status = "EADDRINUSE"; this.stop(); return; }
@@ -74,6 +86,47 @@ test("reject occupied mapped port before saving; do not reject the forward's own
   await hub.command(forward, saved, signal, occupied);
   assert.equal(checks, 1);
   assert.deepEqual(started, ["A"]);
+});
+
+test("live remap from a second Desktop retains the owner, manual state and transfer window", async () => {
+  const { hub, desktop, started, sockets, saved } = await setup();
+  const a = desktop("A"), b = desktop("B");
+  await a.c.execute({ ...forward, auto:false, window:64 });
+  const tunnel = a.c.rows.get(slot).tunnel;
+  assert.ok(await b.c.remap(b.c.rows.get(slot),8181));
+  assert.deepEqual(started,["A"]);
+  assert.deepEqual([...sockets],[[8181,"A"]]);
+  assert.deepEqual(saved.rules,[{source,port:5173,mapped:8181,auto:false,window:64}]);
+  for (const { c } of [a,b]) {
+    assert.equal(c.rows.has(slot),false);
+    assert.equal(c.active(c.rows.get(destination+":8181")),true);
+  }
+  assert.equal(a.c.rows.get(destination+":8181").tunnel,tunnel);
+  assert.equal(tunnel.route.mapped,8181);
+  await assert.rejects(hub.command({...forward,op:"remap",newMapped:8000},saved,signal),/not found/);
+  assert.ok(await b.c.change(b.c.rows.get(destination+":8181"),"stop"));
+  assert.equal(sockets.size,0);
+  assert.ok(await a.c.remap(a.c.rows.get(destination+":8181"),8080));
+  assert.equal(a.c.active(a.c.rows.get(slot)),false);
+  assert.deepEqual(started,["A"]);
+});
+
+test("remap checks only the replacement port and rejects stale, invalid and conflicting edits", async () => {
+  const { hub, desktop, saved, sockets } = await setup();
+  desktop("A");
+  await hub.command(forward,saved,signal);
+  await hub.command({...forward,mapped:8081},saved,signal);
+  const old = structuredClone(saved.rules);
+  const move = {...forward,op:"remap",newMapped:9000};
+  for (const newMapped of [undefined,8080,8081,0,65536,1.5])
+    await assert.rejects(hub.command({...move,newMapped},saved,signal),/destination port/);
+  await assert.rejects(hub.command({...move,port:1234},saved,signal),/another forward/);
+  await assert.rejects(hub.command(move,saved,signal,async port=>{
+    assert.equal(port,9000);
+    throw Error("Port in use");
+  }),/in use/);
+  assert.deepEqual(saved.rules,old);
+  assert.deepEqual([...sockets.keys()],[8080,8081]);
 });
 
 test("two windows: one owner, real state on both, retries are idempotent and owner hands off", async () => {

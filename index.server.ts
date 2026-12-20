@@ -8,16 +8,28 @@ import { registerAgents } from "./server/agents";
 import { Coordinator } from "./server/coordinator";
 import { getDistribution, control, discover, link, measure, command, presence, reply, report,
   send, tune, overview, mobileDiscover, mobileCommand } from "./shared/contracts";
-import type { Rule } from "./shared/routes";
 
 export default function contribute(server: PluginServerContext) {
-  type Session = { channel: ReturnType<typeof endpoint>; binding?: Rule };
+  type Session = { channel: ReturnType<typeof endpoint>; binding?: { mapped: number } };
   const sessions = new Map<string, Session>();
   const hub = new Coordinator(port => {
     for (const [key, s] of sessions) if (s.binding?.mapped === port) {
       sessions.delete(key);
       s.channel.stop();
     }
+  }, async (from, to) => {
+    const session = [...sessions.values()].find(s => s.binding?.mapped === from);
+    const binding = session?.binding;
+    if (!session || !binding) throw Error("Listener changed. Refresh and retry.");
+    const move = await session.channel.prepareMove(to);
+    return {
+      cancel: move.cancel,
+      commit() {
+        if (!move.commit()) return false;
+        binding.mapped = to;
+        return true;
+      },
+    };
   });
   registerAgents(server, hub);
   function get(key: string) {
@@ -41,7 +53,7 @@ export default function contribute(server: PluginServerContext) {
     JSON.parse(await hub.request({ op: "discover", source }, lifetime.signal)).ports);
   server.handle(mobileCommand, async input => {
     const result = JSON.parse(await hub.request(input, lifetime.signal));
-    if (result.destination !== input.destination || result.mapped !== input.mapped ||
+    if (result.destination !== input.destination || result.mapped !== (input.op === "remap" ? input.newMapped : input.mapped) ||
         ((input.op === "forward" || input.op === "start") && !result.active))
       throw Error("Unexpected Desktop response. Refresh before retrying.");
     return true;
@@ -66,11 +78,11 @@ export default function contribute(server: PluginServerContext) {
     } catch (e) { cleanup(); throw e; }
   });
   server.handle(link, async ({ client, side, key, port, peer, peerPort, window }, { push, signal }) => {
-    let binding: Rule | undefined;
+    let binding: Session["binding"];
     if (side === "listen") {
       const rule = hub.binding(client, port, peer, peerPort);
       if (!rule) throw Error("This Desktop does not own this listener.");
-      binding = rule;
+      binding = { mapped: port };
     }
     if (sessions.has(key) || sessions.size >= 64) throw Error("Session limit");
     if (binding && [...sessions.values()].some(s => s.binding?.mapped === port))
@@ -78,14 +90,14 @@ export default function contribute(server: PluginServerContext) {
     const channel = endpoint(side, Buffer.from(key, "hex"), push, port, window, () => {
       if (sessions.get(key)?.channel === channel) {
         sessions.delete(key);
-        hub.listening(port, false, true);
+        if (binding) hub.listening(binding.mapped, false, true);
       }
     });
     sessions.set(key, { channel, binding });
     const cleanup = () => {
       if (sessions.get(key)?.channel === channel) {
         sessions.delete(key);
-        if (binding) hub.listening(port, false);
+        if (binding) hub.listening(binding.mapped, false);
       }
       channel.stop();
     };
@@ -93,7 +105,7 @@ export default function contribute(server: PluginServerContext) {
       await channel.start(signal);
       if (signal.aborted || sessions.get(key)?.channel !== channel) cleanup();
       else {
-        if (binding) hub.listening(port, true);
+        if (binding) hub.listening(binding.mapped, true);
         console.log("[port-bridge]", side, port);
       }
       return cleanup;

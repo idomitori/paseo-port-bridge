@@ -44,10 +44,17 @@ test("mobile is a controller only: discovery, forward, stop, manual start, confi
   assert.equal(row().route.auto,true);
   assert.ok(await phone.setWindow(row(),64));
   assert.equal(row().route.window,64);
-  assert.ok(await phone.change(row(),"delete"));
+  assert.ok(await phone.remap(row(),8181));
+  assert.equal(row(),undefined);
+  const moved = phone.rows.get(destination+":8181");
+  assert.equal(phone.active(moved),true);
+  assert.equal(moved.route.window,64);
+  assert.ok(await phone.change(moved,"delete"));
   assert.equal(phone.rows.size,0);
-  assert.deepEqual(commands.map(a=>a.op),["forward","stop","start","configure","configure","remove"]);
-  assert.ok(commands.every(a=>a.port===5173 && a.mapped===8100 && a.destination===destination && a.source===source));
+  assert.deepEqual(commands.map(a=>a.op),["forward","stop","start","configure","configure","remap","remove"]);
+  assert.equal(commands.at(-2).newMapped,8181);
+  assert.ok(commands.every(a=>a.port===5173 && a.mapped===(a.op==="remove"?8181:8100) &&
+    a.destination===destination && a.source===source));
 });
 
 test("pause discards stale snapshots, clears state and stops background polling", async t => {
