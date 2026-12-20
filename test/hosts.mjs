@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
@@ -39,7 +39,9 @@ test("installation rechecks daemon identity and current configuration before ope
 
 test("receiver refuses wrong daemon, prototype, duplicate and corrupted package; installs only runtime files", async t => {
   const pkg = await distribution(source, ".");
-  const home = mkdtempSync(join(tmpdir(), "bridge-home-"));
+  // macOS can expose TMPDIR via /var -> /private/var. The receiver
+  // intentionally refuses noncanonical installation directories.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "bridge-home-")));
   t.after(() => rmSync(home, { recursive:true, force:true }));
   const calls = [];
   const require = createRequire(import.meta.url);
