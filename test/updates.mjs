@@ -35,6 +35,22 @@ test("only older stable releases or unknown legacy versions offer a check", () =
   assert.equal(json("paseo-plugin.json").requirements.paseo,">="+minimum);
 });
 
+test("release metadata matches the runtime and the dependency lock", () => {
+  const pkg = json("package.json"), lock = json("package-lock.json"), manifest = json("paseo-plugin.json");
+  assert.equal(pkg.name,"paseo-port-bridge");
+  assert.equal(pkg.license,"MIT");
+  assert.equal(pkg.description,manifest.description);
+  assert.equal(manifest.id,"port-bridge");
+  assert.equal(lock.version,VERSION);
+  assert.equal(lock.packages[""].version,VERSION);
+  assert.equal(lock.packages[""].license,pkg.license);
+  assert.deepEqual(lock.packages[""].devDependencies,pkg.devDependencies);
+  for (const [name,dep] of Object.entries(lock.packages)) {
+    if (!name) continue;
+    assert.ok(dep.version && dep.resolved && dep.integrity,name);
+  }
+});
+
 test("bundle includes exactly the approved files and no settings or receipt", async () => {
   const pkg = await distribution("srv_test",".","bundle");
   const files = JSON.parse(gunzipSync(Buffer.from(pkg.payload,"base64")));

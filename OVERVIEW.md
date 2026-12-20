@@ -1,0 +1,55 @@
+# Port Bridge
+
+Use a service on one Paseo host from another host's loopback interface.
+For example, expose a development server on port 5173 of a Linux machine
+as `127.0.0.1:3000` on a Windows workstation. This works with TCP clients,
+not just browsers. Port Bridge does not create a public URL or require SSH.
+
+## How it works
+
+The destination daemon listens on the chosen IPv4 loopback port. For each
+connection, the source daemon connects to the service on its own loopback
+interface. One Paseo Desktop window carries the byte streams between the
+daemons over their existing Paseo connections, which may use Relay.
+Closing the plugin screen is fine; closing the last eligible Desktop
+window interrupts traffic. This design depends on the client entries
+sharing a JavaScript context in Desktop, not a guaranteed cross-host API.
+
+## Setup
+
+Use Paseo 0.21.5 or later, with plugins enabled and the same Port Bridge
+version on each trusted host. Keep both hosts connected in one Desktop
+window. In **Hosts**, check that both are **Ready**. Choose **+ Add forward**,
+select the host running the service, enter its port and choose a destination.
+Leave **Map to port** blank to use the same number.
+
+The transport has been exercised with Windows Desktop and a Linux daemon.
+Port suggestions use Linux procfs, Windows netstat or macOS lsof. Manual
+entry works without suggestions. macOS and Linux Desktop still need
+on-device validation. The iOS and Android views are controllers, not
+listeners or browsers; they have been tested with simulated devices.
+
+## Controls and trust
+
+- **Auto** reconnects a saved forward when its hosts return. **Stop**
+  disables Auto without deleting the row. **More** changes the destination
+  port or transfer window. Optional diagnostics transfer about 60 or 320 MiB.
+- The destination stores host IDs, ports and preferences in its user's
+  home directory. Host status checks read Paseo configuration. The UI
+  uses host names, versions, local TCP listener lists and traffic counters.
+  Payloads travel through Desktop; the plugin adds no analytics service.
+- Interactive agent tools default to **Read only** for host, route and
+  listening-port information. **Off** denies tool calls. **Manage** also
+  allows route changes and speed tests across connected hosts. Information
+  returned to an agent can reach its model provider.
+- Optional setup from a trusted directory installation uses Node.js and
+  the Paseo CLI in a temporary terminal on the destination. It copies
+  plugin code, not your workspace or saved forwards. Installation, updates
+  and recovery require confirmation. Use Paseo for managed installations.
+- Plugins run without a sandbox. Only connect trusted hosts and clients.
+  Local processes can access the forwarded port. Keep service authentication
+  enabled. Agent access settings do not restrict interactive plugin clients.
+
+Only IPv4 loopback TCP is supported. There are up to 32 forwards per
+destination and 24 concurrent connections per forward. Idle sockets close
+after 120 seconds. Auto reconnects listeners, not existing TCP sessions.

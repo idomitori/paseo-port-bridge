@@ -1,8 +1,13 @@
 {
   "name": "paseo-port-bridge",
-  "version": "0.6.0",
-  "description": "Private TCP port forwarding between Paseo hosts.",
+  "version": "0.6.1",
+  "description": "Forward private TCP ports between connected hosts through Paseo Desktop without SSH or public URLs.",
   "private": true,
+  "license": "MIT",
+  "files": [
+    "paseo-plugin.json", "OVERVIEW.md", "index.client.tsx", "index.server.ts",
+    "client", "server", "shared", "assets"
+  ],
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",

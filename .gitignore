@@ -2,3 +2,9 @@ node_modules/
 *.zip
 .DS_Store
 *.log
+*.tgz
+previews/
+TODO.md
+AUDIT-*.md
+.port-bridge-receipt.json
+.relay-ports-*.json

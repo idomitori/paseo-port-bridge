@@ -33,6 +33,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const { entries, refresh } = useInventory(mobile ? [] : hosts, c);
   const connected = !mobile || mobile.status === "ready";
   const [showHosts, setShowHosts] = useState(false);
+  const [setupBusy, setSetupBusy] = useState(false);
   const ready = entries.filter(h => h.ready).length;
   useEffect(() => {
     if (mobile) return;
@@ -52,11 +53,14 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const label = (id: string) => hosts.find(h => h.serverId === id)?.label || c.labels.get(id) || id;
   const name = (id: string) => entries.some(h => h.id !== id && label(h.id) === label(id))
     ? label(id) + " · " + id.slice(-5) : label(id);
-  function button(title: string, action: () => void, kind: "primary" | "quiet" | "danger" | "normal" = "normal") {
-    return <Pressable accessibilityRole="button" disabled={c.saving}
+  function button(title: string, action: () => void, kind: "primary" | "quiet" | "danger" | "normal" = "normal",
+      context?: string, expanded?: boolean, disabled = c.saving) {
+    return <Pressable accessibilityRole="button" disabled={disabled}
+      accessibilityLabel={context ? title + " · " + context : undefined}
+      aria-expanded={expanded}
       onPress={() => { action(); update(n => n + 1); }}
       style={({pressed}) => ({ borderRadius: 7, minHeight: mobile ? 44 : undefined, justifyContent: "center", paddingVertical: 7, paddingHorizontal: 10,
-        opacity: c.saving ? 0.5 : pressed ? 0.7 : 1,
+        opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
         backgroundColor: kind === "primary" ? colors.accent : kind === "normal" ? colors.surface2 : undefined })}>
       <Text style={{ ...muted, textAlign: "center", fontWeight: "600",
         color: kind === "primary" ? colors.accentForeground : kind === "danger" ? colors.statusDanger : colors.foreground }}>
@@ -98,6 +102,9 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
     const tone = active ? colors.statusSuccess : running || retry || !online ? colors.statusWarning :
       failure ? colors.statusDanger : colors.foregroundMuted;
     const show = expanded === id;
+    const context = address + " on " + name(route.destination);
+    const routeButton = (title: string, action: () => void, kind?: Parameters<typeof button>[2], open?: boolean) =>
+      button(title, action, kind, context, open);
     return <View key={id} style={{ ...border, borderTopWidth: compact && rows[0] === row ? 0 : 1, gap: 8, paddingHorizontal: 12, paddingVertical: compact ? 10 : 7 }}>
       <View style={{ ...line, flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center" }}>
         {cells(name(route.source), String(route.port), name(route.destination), String(route.mapped))}
@@ -110,14 +117,14 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
             checked={route.auto} disabled={!dest || c.saving} height={mobile ? 44 : 32}
             caption={compact ? "Auto" : undefined} toggle={() => void c.change(row, "auto")} />
           <View style={{ ...line, marginLeft: "auto", gap: 3, flexWrap: "wrap" }}>
-            {active && !mobile && button("Open here ↗", () => {
+            {active && !mobile && routeButton("Open here ↗", () => {
               void openExternalUrl("http://" + address + "/").catch(() => {
                 c.error = "Open " + address + " on the destination host.";
               });
             }, "quiet")}
-            {(online || active) && (running || retry ? button("Stop", () => void c.change(row, "stop"))
-              : button("Start", () => void c.change(row, "start"), "primary"))}
-            {button(show ? "Less" : "More", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet")}
+            {(online || active) && (running || retry ? routeButton("Stop", () => void c.change(row, "stop"))
+              : routeButton("Start", () => void c.change(row, "start"), "primary"))}
+            {routeButton(show ? "Less" : "More", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet", show)}
           </View>
         </View>
       </View>
@@ -125,7 +132,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         <Text selectable style={muted}>{address} on {name(route.destination)}</Text>
         {show && stats && <Text style={muted}>TCP: {stats.count}    ↓ {volume(stats.down)}    ↑ {volume(stats.up)}</Text>}
       </View>}
-      {!!failure && <Text selectable style={{ ...muted, color: colors.statusWarning }}>
+      {!!failure && <Text selectable accessibilityLiveRegion="polite" style={{ ...muted, color: colors.statusWarning }}>
         {explain(failure, route.mapped)}
       </Text>}
       {show && <View style={{ backgroundColor: colors.surface0, borderRadius: 8, padding: 12, gap: 12 }}>
@@ -133,10 +140,10 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         <PortMapping c={c} row={row} name={name(route.destination)} compact={compact} theme={theme}
           onSaved={() => { setExpanded(""); setConfirm(""); }} />
         <Text style={{ ...text, fontWeight: "600" }}>Transfer window</Text>
-        <View style={{ ...line, flexWrap: "wrap" }}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={"Transfer window · " + context} style={{ ...line, flexWrap: "wrap" }}>
           {(["auto", 8, 16, 32, 64, 128, MAX_WINDOW] as const).map(mode => {
             const selected = (route.window ?? "auto") === mode;
-            return <Pressable key={mode} accessibilityRole="radio" accessibilityState={{checked: selected}}
+            return <Pressable key={mode} accessibilityRole="radio" aria-checked={selected}
               disabled={selected || c.saving || !dest || !!t?.busy}
               onPress={() => void c.setWindow(row, mode)}
               style={{ borderRadius: 7, paddingVertical: mobile ? 13 : 8, paddingHorizontal: 12,
@@ -166,11 +173,11 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
           "Traffic is handled by another Desktop client."}</Text>}
         {active && !!t?.result && <Text style={muted}>{t.result}</Text>}
         <View style={{ ...line, flexWrap: "wrap" }}>
-          {active && t && !t.busy && button("Run speed test · 60 MiB", () => void t.test())}
-          {active && t && !t.busy && button("Test limits · 320 MiB", () => void t.test(true))}
-          {dest && (confirm !== id ? button("Delete", () => setConfirm(id), "danger") : <>
-            {button("Cancel", () => setConfirm(""))}
-            {button("Delete forward?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}
+          {active && t && !t.busy && routeButton("Run speed test · 60 MiB", () => void t.test())}
+          {active && t && !t.busy && routeButton("Test limits · 320 MiB", () => void t.test(true))}
+          {dest && (confirm !== id ? routeButton("Delete", () => setConfirm(id), "danger") : <>
+            {routeButton("Cancel", () => setConfirm(""))}
+            {routeButton("Delete forward?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}
           </>)}
         </View>
       </View>}
@@ -188,12 +195,12 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         </View>
         <View style={{ ...line, flexWrap: "wrap" }}>
           {mobile && button(mobile.refreshing ? "Checking…" : "Refresh", () => void mobile.refresh(), "quiet")}
-          {connected && button(showHosts ? "Hide hosts" : "Hosts", () => setShowHosts(!showHosts))}
+          {connected && button(showHosts ? "Hide hosts" : "Hosts", () => setShowHosts(!showHosts), "normal", undefined, showHosts, c.saving || setupBusy)}
           {connected && !adding && button("+ Add forward", () => { c.error = ""; setAdding(true); }, "primary")}
         </View>
       </View>
-      {!!issue && <Text selectable style={{ ...text, color: colors.statusDanger }}>{issue}</Text>}
-      {!connected && <Text style={muted}>{mobile?.status === "loading" ? "Connecting to Desktop…" :
+      {!!issue && <Text selectable accessibilityRole="alert" style={{ ...text, color: colors.statusDanger }}>{issue}</Text>}
+      {!connected && <Text accessibilityLiveRegion="polite" style={muted}>{mobile?.status === "loading" ? "Connecting to Desktop…" :
         "Desktop unavailable. Keep Paseo Desktop open with Port Bridge connected to this host and the other endpoint. Retrying automatically."}</Text>}
       {mobile && c.saving && <Text style={muted}>Applying changes…</Text>}
       {connected && ready < 2 && <Text style={muted}>{mobile ? "Connect both hosts in Paseo Desktop to add a forward." :
@@ -204,7 +211,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
           <Text style={text}>{name(h.id)}</Text>
           <Text selectable style={muted}>{hostInfo(h)}</Text>
         </View>)}
-      </View> : getPackage && <HostList sourceId={getSourceId?.() ?? host.id} agentHost={host.label} entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />)}
+      </View> : getPackage && <HostList onBusy={setSetupBusy} sourceId={getSourceId?.() ?? host.id} agentHost={host.label} entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />)}
       {adding && <Editor viewport={viewport} c={c} entries={entries} manage={mobile ? undefined : () => setShowHosts(true)}
         compact={compact} inline={inline} name={name} theme={theme} close={() => setAdding(false)} />}
       {connected && (!adding || rows.length > 0) && <View style={{ borderWidth: 1, borderRadius: 10, borderColor: colors.border, backgroundColor: colors.surface1 }}>

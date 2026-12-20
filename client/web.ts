@@ -13,14 +13,13 @@ type WebView = {
     removeEventListener(type: string, handler: PickerListener, capture: boolean): void;
   };
   contains(target: unknown): boolean;
-  focus(): void;
   getBoundingClientRect(): { top: number; bottom: number };
 };
 
 // React Native Web exposes the backing elements on View refs. Keep the
 // listeners local to this open menu and its document (not the whole app).
 export function watchPicker(trigger: unknown, popup: unknown, viewport: unknown,
-    place: (above: boolean, room: number) => void, close: () => void) {
+    place: (above: boolean, room: number) => void, close: (restoreFocus: boolean) => void) {
   if (Platform.OS !== "web" || !trigger || !popup || !viewport) return;
   const field = trigger as WebView, list = popup as WebView;
   const doc = field.ownerDocument;
@@ -32,16 +31,15 @@ export function watchPicker(trigger: unknown, popup: unknown, viewport: unknown,
   place(flip, Math.max(0, Math.floor(flip ? above : below)));
 
   const outside: PickerListener = e => {
-    if (!field.contains(e.target) && !list.contains(e.target)) close();
+    if (!field.contains(e.target) && !list.contains(e.target)) close(false);
   };
   const escape: PickerListener = e => {
     if (e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
-    if (list.contains(e.target)) field.focus();
-    close();
+    close(list.contains(e.target));
   };
-  const scroll: PickerListener = e => { if (e.target === viewport) close(); };
+  const scroll: PickerListener = e => { if (e.target === viewport) close(false); };
   const handlers: [string, PickerListener][] = [
     ["pointerdown", outside], ["focusin", outside], ["keydown", escape], ["scroll", scroll],
   ];

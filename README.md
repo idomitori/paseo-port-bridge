@@ -7,6 +7,26 @@ transport; this does not force Relay. The plugin does not use SSH or publish
 a URL. The source must be able to reach the service at 127.0.0.1. Any local
 process on the destination can access its forwarded ports.
 
+## First forward: Linux to Windows
+
+Suppose a development server is running at `127.0.0.1:5173` on **Dev server**
+and you want to open it on **Workstation**. Start with the same version
+of Port Bridge on both hosts (see [Local installation](#local-installation)).
+
+1. Connect the two hosts in one Paseo Desktop window. Open **Port Bridge**
+   and check that **Hosts** shows both as **Ready**.
+2. Select **+ Add forward**. Set **Source host** to Dev server and **Port**
+   to `5173`. Set **Destination host** to Workstation and **Map to port** to
+   `3000`. Select **Forward port**.
+3. On Workstation, visit `http://127.0.0.1:3000/`. For a non-HTTP service,
+   point its usual client at the same host and port instead.
+4. Select **Stop** to close the listener and disable automatic restart.
+   **More → Delete** also removes the saved rule.
+
+Keep Desktop open. Port Bridge uses a shared Desktop JavaScript context
+that is not a guaranteed cross-host API. It is not a daemon-only tunnel.
+The phone UI can control the forward but cannot open it on the phone.
+
 ## Local installation
 
 On each trusted host, review the source and run the following from the
@@ -115,7 +135,9 @@ Leave **Map to port** blank for the same port or enter a different one.
 Select **Forward port** to start.
 
 On Desktop, host and port menus float over the table. Click outside or press
-Escape to dismiss them. Focus the empty **Port** field to see listening ports.
+Escape to dismiss them. Use Tab to move through options and Enter to select.
+After selecting an option or pressing Escape inside the menu, focus returns
+to the host selector or the detected ports button. Focus the empty **Port** field to see listening ports.
 On any device, use the arrow in the port field to open the suggestions.
 Selecting a suggestion fills the field and closes the list. You can type any
 valid port directly. The picker omits the current port and forwarded listeners.
@@ -144,8 +166,8 @@ attempt. A confirmed listener must stay up for 30 seconds to reset the
 backoff. Starting a subscription alone does not reset it.
 Desktop also retries a missed host availability update with the latest
 host list, without repeating user commands.
-Disabling it leaves the current tunnel up. **Stop** closes only that row
-and disables auto. **More → Delete** removes it after confirmation.
+Turning **Auto** off leaves the current tunnel up. **Stop** closes only that row
+and disables Auto. **More → Delete** removes it after confirmation.
 **More** shows the destination address, traffic counters when available,
 and transfer settings. Closing the screen does not stop forwarding. Reconnect does not restore
 in-flight TCP transfers.
@@ -259,6 +281,17 @@ runs of the same tunnel to check for order effects. A separate 32-byte message e
 blocks measures median ACK latency under load. This is a short synthetic
 test, not a measurement of a specific website. Neither test changes settings.
 
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| **Check failed** | Verify the host connection and select **Hosts → Refresh**. This is not evidence that the plugin is missing. |
+| **Installed · not ready** | Check the plugin status and logs on that host. Use matching versions, reload the plugin if needed, and keep both hosts connected in the same Desktop window. |
+| Port in use | Try a different **Map to port** or change **More → Destination port**. A stopped row still reserves its mapping in Port Bridge. |
+| **Active**, but the service does not respond | Test the service on the source's IPv4 loopback address. Check the protocol and the mapped port on the destination. **Open here** uses HTTP on the Desktop computer, not on a remote destination. |
+| A command timed out | Refresh and check the saved rule and listener before trying again. A lost reply does not undo a change. |
+| Host setup was interrupted | Wait for any active installer to finish. Use **Hosts → Recovery…** from another trusted host. Do not remove the lock by hand. |
+
 ## Transport and tests
 
 Host entries share a registry in the Desktop JS realm, not a documented
@@ -276,3 +309,13 @@ npm run test:sdk
 
 Windows and Linux have been exercised together with a Windows Desktop client.
 macOS discovery is covered by parser fixtures, not a live macOS test.
+Linux Desktop, physical phones and full multi-window handoff still need
+on-device checks. The example images in the source repository use the
+plugin components with sample data, not a live Desktop or phone capture.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Port Bridge began as an exploration of
+[Alessandro Cornacchia’s SSH port forwarding plugin](https://github.com/alessandrocornacchia/paseo-port-forward).
+The original MIT notice is retained. Port Bridge uses Paseo connections,
+not an SSH subprocess.

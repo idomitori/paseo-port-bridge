@@ -15,15 +15,22 @@ export function useInventory(hosts: readonly PluginHostSummary[], c: RoutePanel)
   useEffect(() => {
     let current = true;
     setChecks(new Map());
-    for (const id of JSON.parse(pending) as string[]) {
+    const timers = (JSON.parse(pending) as string[]).map(id => {
+      let pendingCheck = true;
+      function finish(result: Check) {
+        if (!current || !pendingCheck) return;
+        pendingCheck = false;
+        clearTimeout(timer);
+        setChecks(previous => new Map(previous).set(id, result));
+      }
+      const timer = setTimeout(() => finish("Check failed"), 10000);
       void (async () => {
-        let result: Check;
-        try { result = checkConfig((await getPaseoClient(id).config.get()).config); }
-        catch { result = "Check failed"; }
-        if (current) setChecks(previous => new Map(previous).set(id, result));
+        try { finish(checkConfig((await getPaseoClient(id).config.get()).config)); }
+        catch { finish("Check failed"); }
       })();
-    }
-    return () => { current = false; };
+      return timer;
+    });
+    return () => { current = false; timers.forEach(t => clearTimeout(t)); };
   }, [pending, revision]);
   return { entries: inventory(hosts, c.hosts, checks), refresh: () => refresh(n => n + 1) };
 }
@@ -40,10 +47,11 @@ type Plan = { target: string; workspaces: Workspace[] } & (
   { step: "update"; pkg: Package; checked: Checked; workspace: Workspace }
 );
 type Props = {
+  onBusy(busy: boolean): void;
   sourceId: string; agentHost: string; entries: Entry[]; theme: PluginScreenProps["theme"]; refresh(): void;
   name(id: string): string; getPackage(profile?: Profile): Promise<Package>;
 };
-export function HostList({ entries, theme, name, getPackage, refresh, agentHost, sourceId }: Props) {
+export function HostList({ onBusy, entries, theme, name, getPackage, refresh, agentHost, sourceId }: Props) {
   const settings = useSettings(permissions);
   const [plan, setPlan] = useState<Plan>();
   const [recoveryMode, setRecoveryMode] = useState(false);
@@ -67,12 +75,13 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
   async function run(label: string, action: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    onBusy(true);
     setBusy(label);
     setMessage("");
     setPlan(undefined);
     try { await action(); }
     catch (e) { setMessage(e instanceof Error ? e.message : "Could not reach this host."); }
-    finally { lock.current = false; setBusy(""); }
+    finally { lock.current = false; setBusy(""); onBusy(false); }
   }
   function prepare(id: string, update = false, repair = false) {
     return run("Checking " + name(id) + "…", async () => {
@@ -121,8 +130,10 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
       } finally { refresh(); }
     });
   }
-  function action(label: string, click: () => void, key?: string) {
+  function action(label: string, click: () => void, key?: string, hostId?: string) {
     return <Pressable key={key} accessibilityRole="button" disabled={!!busy}
+      accessibilityLabel={hostId ? label + " · " + name(hostId) : undefined}
+      accessibilityState={{ disabled: !!busy }}
       onPress={click} style={{ padding: 8, opacity: busy ? 0.5 : 1 }}>
       <Text style={{ ...muted, color: colors.accent, fontWeight: "600" }}>{label}</Text>
     </Pressable>;
@@ -133,27 +144,32 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
       {action("Refresh", () => { setPlan(undefined); setMessage(""); refresh(); })}
     </View>
     <Text style={muted}>Source: {name(sourceId)} · v{VERSION}. Select another source in the screen header.</Text>
+    {!available && <Text style={{ ...muted, color: colors.statusWarning }}>
+      Setup unavailable. Select a ready host running v{VERSION} in the screen header.
+    </Text>}
     {recoveryMode && <Text style={muted}>Choose a host to check for interrupted setup. No changes without confirmation.</Text>}
     {entries.map(h => <View key={h.id} style={{ ...row, paddingVertical: 5 }}>
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={{ color: colors.foreground }}>{name(h.id)}</Text>
         <Text selectable style={{ ...muted, color: h.ready ? colors.statusSuccess : muted.color }}>{hostInfo(h)}</Text>
       </View>
-      {!recoveryMode && available && h.status === "Not installed" && action("Install…", () => void prepare(h.id))}
-      {recoveryMode && available && repairable(h) && action("Check recovery…", () => void prepare(h.id, false, true))}
+      {!recoveryMode && available && h.status === "Not installed" && action("Install…", () => void prepare(h.id), undefined, h.id)}
+      {recoveryMode && available && repairable(h) && action("Check recovery…", () => void prepare(h.id, false, true), undefined, h.id)}
       {!recoveryMode && available && canUpdate(h, sourceId) &&
-        action(h.version ? "Update…" : "Check version…", () => void prepare(h.id, true))}
+        action(h.version ? "Update…" : "Check version…", () => void prepare(h.id, true), undefined, h.id)}
     </View>)}
-    {entries.some(h => /disabled|not ready|failed/i.test(h.status)) &&
+    {entries.some(h => h.status === "Check failed") &&
+      <Text accessibilityLiveRegion="polite" style={muted}>Could not read host settings. Check the connection and select Refresh.</Text>}
+    {entries.some(h => /disabled|not ready/i.test(h.status)) &&
       <Text style={muted}>Check Settings → Plugins on the affected host, then refresh.</Text>}
     <Text style={{ color: colors.foreground, fontWeight: "600", marginTop: 10 }}>Agent access · {agentHost}</Text>
     <Text style={muted}>Applies to interactive agents on the host selected in the screen header.
       Read only includes hosts, forwards and listening ports. Manage allows changing forwards
       across connected hosts and running data transfers. Only enable it for trusted agents.</Text>
     <View style={row}>
-      {settings.status === "ready" ? <View style={row}>
+      {settings.status === "ready" ? <View accessibilityRole="radiogroup" accessibilityLabel={"Agent access on " + agentHost} style={row}>
         {(["off", "read", "manage"] as const).map(access =>
-          <Pressable key={access} accessibilityRole="radio" accessibilityState={{checked: settings.values.access === access}}
+          <Pressable key={access} accessibilityRole="radio" aria-checked={settings.values.access === access}
             disabled={settings.saving || settings.values.access === access}
             onPress={() => void settings.save({ access }, settings.revision)}
             style={{ padding: 9, borderRadius: 6, backgroundColor: settings.values.access === access ? colors.accent : colors.surface2 }}>
@@ -164,15 +180,15 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
       </View> : <Text style={muted}>{settings.status === "loading" ? "Loading…" : settings.error}</Text>}
       {available && entries.some(repairable) && <Pressable accessibilityRole="button"
         accessibilityHint="Check for an interrupted installation or update"
-        accessibilityState={{ expanded: recoveryMode, disabled: !!busy }} disabled={!!busy}
+        aria-expanded={recoveryMode} disabled={!!busy}
         onPress={() => { setRecoveryMode(!recoveryMode); setPlan(undefined); setMessage(""); }}
         style={{ marginLeft: "auto", padding: 8, opacity: busy ? 0.5 : 1 }}>
         <Text style={muted}>{recoveryMode ? "Done" : "Recovery…"}</Text>
       </Pressable>}
     </View>
-    {!!settings.saveError && <Text style={muted}>{settings.saveError}</Text>}
-    {!!busy && <Text style={muted}>{busy}</Text>}
-    {!!message && <Text selectable style={muted}>{message}</Text>}
+    {!!settings.saveError && <Text accessibilityRole="alert" style={{ ...muted, color: colors.statusDanger }}>{settings.saveError}</Text>}
+    {!!busy && <Text accessibilityLiveRegion="polite" style={muted}>{busy}</Text>}
+    {!!message && <Text selectable accessibilityLiveRegion="polite" style={muted}>{message}</Text>}
     {plan && (plan.step === "review" || plan.step === "recover" ? <View style={{ gap: 8, padding: 10 }}>
       <Text selectable style={{ color: colors.foreground }}>Recovery on {name(plan.target)} ({plan.target})</Text>
       {plan.step === "review" ? <Text style={muted}>
