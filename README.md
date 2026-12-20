@@ -1,6 +1,6 @@
 # <img src="assets/icon.png" width="42" height="42" align="absmiddle" alt=""> Port Bridge
 
-Port Bridge forwards TCP ports over your existing Paseo Desktop connections.
+Port Bridge forwards TCP ports between hosts over your existing Paseo connections.
 No SSH, VPN or separate tunneling service is needed. No public URL is created.
 
 For example, a web app runs at `127.0.0.1:5173` on **Dev server**. Map it to
@@ -10,8 +10,12 @@ port `3000` and open `http://127.0.0.1:3000/` on **Workstation**.
 
 ## Install
 
-Use Paseo 0.21.5 or later with plugins enabled. Plugins run without a sandbox.
-Review the source, then install the same version on **both trusted hosts**:
+Use Paseo 0.21.5 or later with plugins enabled. Either host can run just the
+Paseo daemon started from the CLI. You need one Paseo Desktop window connected
+to both hosts to carry traffic.
+
+Plugins run without a sandbox. Review the source, then install the same
+version on **both trusted hosts**:
 
 ```sh
 paseo plugin add git:idomitori/paseo-port-bridge --ref v0.6.1
