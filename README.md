@@ -89,7 +89,7 @@ or registering a plugin. If setup is interrupted, wait for the installer and
 any Paseo CLI commands to exit. Do not delete the lock or move files by hand.
 
 1. In Desktop, open **Hosts** from a working Port Bridge 0.5.1 or newer host.
-   Choose **Check recovery…** on the affected host, even if its plugin is
+   Choose **Recovery… → Check recovery…** on the affected host, even if its plugin is
    not ready. Select a trusted workspace for the read-only check.
 2. Review the destination and proposed action. **Cancel** changes nothing.
    **Confirm recovery** repeats the checks and claims that specific operation.
@@ -108,12 +108,15 @@ is triggered by age alone. This handles process interruption, not disk loss.
 ## Usage
 
 Open **Port Bridge** from any participating host. Paseo owns the screen header
-and host picker; they do not choose either endpoint. Choose **+ Add forward**. Select the host running the service, enter its TCP port, choose
+and host picker; they do not choose either endpoint. Choose **+ Add forward**. Choose the source host running the service, enter its TCP port, choose
 where to listen, and optionally enter a different port in **Map to port**.
 Select **Forward port** to start. With
 just two hosts the other endpoint is preselected. A blank port maps 1:1.
 
-The source picker reads IPv4 loopback/wildcard listening ports on demand
+Focus the empty **Port** field or use its dropdown to see listening ports.
+Selecting a suggestion fills the field and closes the list. You can type any
+valid port directly. The picker omits the current port and forwarded listeners.
+It reads IPv4 loopback/wildcard listening ports on demand
 from /proc/net/tcp on Linux, netstat on Windows or lsof on macOS. The list is advisory.
 Manual entry works if discovery fails, a Docker binding is missing, or a
 service has not started yet. A connected row means the tunnel is listening,
@@ -133,7 +136,8 @@ Desktop also retries a missed host availability update with the latest
 host list, without repeating user commands.
 Disabling it leaves the current tunnel up. **Stop** closes only that row
 and disables auto. **More → Delete** removes it after confirmation.
-Closing the screen does not stop forwarding. Reconnect does not restore
+**More** shows the destination address, traffic counters when available,
+and transfer settings. Closing the screen does not stop forwarding. Reconnect does not restore
 in-flight TCP transfers.
 
 ## Multiple windows

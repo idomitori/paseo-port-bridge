@@ -46,6 +46,7 @@ type Props = {
 export function HostList({ entries, theme, name, getPackage, refresh, agentHost, sourceId }: Props) {
   const settings = useSettings(permissions);
   const [plan, setPlan] = useState<Plan>();
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const lock = useRef(false);
@@ -129,17 +130,21 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
   return <View style={{ padding: 12, gap: 6, backgroundColor: colors.surface1, borderRadius: 10 }}>
     <View style={{ ...row, justifyContent: "space-between" }}>
       <Text style={{ color: colors.foreground, fontWeight: "600" }}>Port Bridge hosts</Text>
+      {available && entries.some(repairable) && action(recoveryMode ? "Done" : "Recovery…", () => {
+        setRecoveryMode(!recoveryMode); setPlan(undefined); setMessage("");
+      })}
       {action("Refresh", () => { setPlan(undefined); setMessage(""); refresh(); })}
     </View>
     <Text style={muted}>Source: {name(sourceId)} · v{VERSION}. Select another source in the screen header.</Text>
+    {recoveryMode && <Text style={muted}>Choose a host to check for interrupted setup. No changes without confirmation.</Text>}
     {entries.map(h => <View key={h.id} style={{ ...row, paddingVertical: 5 }}>
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={{ color: colors.foreground }}>{name(h.id)}</Text>
         <Text selectable style={{ ...muted, color: h.ready ? colors.statusSuccess : muted.color }}>{hostInfo(h)}</Text>
       </View>
-      {available && h.status === "Not installed" && action("Install…", () => void prepare(h.id))}
-      {available && repairable(h) && action("Check recovery…", () => void prepare(h.id, false, true))}
-      {available && canUpdate(h, sourceId) &&
+      {!recoveryMode && available && h.status === "Not installed" && action("Install…", () => void prepare(h.id))}
+      {recoveryMode && available && repairable(h) && action("Check recovery…", () => void prepare(h.id, false, true))}
+      {!recoveryMode && available && canUpdate(h, sourceId) &&
         action(h.version ? "Update…" : "Check version…", () => void prepare(h.id, true))}
     </View>)}
     {entries.some(h => /disabled|not ready|failed/i.test(h.status)) &&

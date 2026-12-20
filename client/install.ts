@@ -19,8 +19,8 @@ const errors: Record<string, string> = {
   version: "Only a newer stable Port Bridge release can be installed.",
   incompatible: "Update Paseo on the destination first. Requires " + minimum + " or newer.",
   "rolled-back": "Update failed. The previous installation was restored and reloaded.",
-  "rollback-failed": "Recovery needs attention. Use Hosts → Check recovery… before retrying.",
-  locked: "Setup is active or was interrupted. Wait for it to finish or use Check recovery…",
+  "rollback-failed": "Recovery needs attention. Use Hosts → Recovery… before retrying.",
+  locked: "Setup is active or was interrupted. Wait for it to finish or use Hosts → Recovery…",
   "no-recovery": "No interrupted installation found.",
   "unknown-lock": "Unrecognized setup lock. Inspect the installation and backup manually.",
 };
