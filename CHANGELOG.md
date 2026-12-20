@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.5 — Public beta 2
+
+Changes since [0.6.1](https://github.com/idomitori/paseo-port-bridge/releases/tag/v0.6.1):
+
+- See whether the source port has a listener, independently of the destination's **Active** status. The list shows a process or service name when the source OS makes one available.
+- Edit the destination port directly in the row. Select the globe to open the HTTP address on the computer running Desktop.
+- Use the **Forward** switch to start or stop a forward. Stopping still disables auto-connect. Select **+** for auto-connect, statistics and diagnostics.
+- Remove a forward with the trash icon and confirm in the same row. Cancel with Escape or a click outside on Desktop.
+- Manual send window controls are hidden by default. Enable **Show transfer settings** in the plugin's settings to adjust the window in chunks. Existing overrides are preserved.
+- Find setup, agent permissions and troubleshooting in the [guides](README.md#guides).
+
+Update both hosts to the same version. Reloading interrupts active connections; only forwards with auto-connect enabled restart automatically. No manual migration of saved forwards is required.
+
 ## 0.6.1 — Public beta
 
 Port Bridge forwards TCP ports over the connections Paseo Desktop already has to your hosts. The service stays on the source host. The destination listens on `127.0.0.1`, not a public interface.

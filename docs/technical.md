@@ -74,7 +74,7 @@ npm run test:sdk
 GitHub Actions runs tests on Linux, Windows and macOS. These checks do
 not exercise the Paseo desktop or mobile apps. We tested transfers with
 Windows Desktop and a Linux daemon.
-macOS discovery is covered by parser fixtures, not a live macOS test.
-Linux Desktop, physical phones and full multi-window handoff still need
+On macOS, CI checks discovery against a temporary loopback listener.
+macOS and Linux Desktop, physical phones and full multi-window handoff still need
 on-device checks. The example images in the source repository use the
 plugin components with sample data, not a live Desktop or phone capture.

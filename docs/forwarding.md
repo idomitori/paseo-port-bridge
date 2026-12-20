@@ -91,7 +91,7 @@ For a live forward, Port Bridge binds the replacement on the destination
 before saving. If the bind or save fails, the old listener remains in place.
 On success, new connections use the new port. Existing TCP connections
 can finish on the original port without restarting the tunnel. Other
-connected windows receive the new mapping. Use 0.6.0 or newer throughout.
+connected windows receive the new mapping. Use the same version on both hosts.
 
 ## Multiple windows
 

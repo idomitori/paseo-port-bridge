@@ -18,7 +18,7 @@ Plugins run without a sandbox. Review the source, then install the same
 version on **both trusted hosts**:
 
 ```sh
-paseo plugin add git:idomitori/paseo-port-bridge --ref v0.6.1
+paseo plugin add git:idomitori/paseo-port-bridge --ref v0.6.5
 ```
 
 ## Quick start
@@ -35,6 +35,10 @@ paseo plugin add git:idomitori/paseo-port-bridge --ref v0.6.1
 from your phone, but Desktop carries the traffic. Forwarded ports listen only
 on `127.0.0.1` (IPv4 TCP). Other local processes can connect, so keep service
 authentication enabled.
+
+The destination saves your forwards in your home directory. The UI can show
+source process names. Interactive agents have read-only access by default;
+review [agent access](docs/agents.md) before sharing host or port details.
 
 ## Guides
 
