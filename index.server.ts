@@ -90,7 +90,7 @@ export default function contribute(server: PluginServerContext) {
       channel.stop();
     };
     try {
-      await channel.start();
+      await channel.start(signal);
       if (signal.aborted || sessions.get(key)?.channel !== channel) cleanup();
       else {
         if (binding) hub.listening(port, true);

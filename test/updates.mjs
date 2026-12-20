@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -69,27 +70,108 @@ async function fixture(t) {
   const state = {reloads:0,failures:0,daemonVersion:minimum,kind:"directory"};
   const execFileSync = (exe,args) => {
     if(args[0]==="status") return JSON.stringify({serverId:target,daemonVersion:state.daemonVersion});
-    if(args[1]==="ls") return JSON.stringify([{id:"port-bridge",enabled:true,path:dir,status:"running",
+    if(args[1]==="ls") return JSON.stringify(state.unregistered ? [] : [{id:"port-bridge",enabled:true,path:dir,status:"running",
       installation:{identity:{kind:state.kind,path:dir}}}]);
     if(args[1]!=="reload") assert.fail("Unexpected CLI command");
+    state.unregistered=false;
     if(++state.reloads<=state.failures) throw Error("load failure");
     return "{}";
   };
   const load = name => name==="node:os" ? {homedir:()=>home} :
     name==="node:child_process" ? {execFileSync} : require(name);
+  const base={mode:"update",dir,hash,profile:"runtime",version:VERSION,minimum,before};
   function run(overrides={},onReady=()=>{}) {
-    const options={mode:"update",dir,hash,profile:"runtime",version:VERSION,minimum,before,...overrides};
+    const options={...base,...overrides};
     const log=[];
     const stdin=Object.assign(new EventEmitter(),{pause(){},setEncoding(){},setRawMode(){}});
     new Function("require","process","console","setTimeout",receiver)(load,
-      {argv:["node",target,pkg.sha256,String(pkg.payload.length),JSON.stringify(runtimeFiles),
+      {pid:process.pid,kill(pid,sig){if(!state.live)process.kill(pid,sig);},
+       argv:["node",target,pkg.sha256,String(pkg.payload.length),JSON.stringify(runtimeFiles),
         JSON.stringify(options)],stdin,platform:"linux"},
       {log:s=>log.push(s)},()=>({unref(){}}));
     if (log.includes("PB_READY")) { onReady(); stdin.emit("data",pkg.payload); }
+    state.review=log.find(s=>s.startsWith("PB_REPAIR:"));
     return log.at(-1);
   }
-  return {state,dir,home,before,run};
+  return {state,dir,home,before,run,pkg,options:base};
 }
+
+// End a separate receiver process at a real filesystem boundary. The CLI
+// and stdin are fixtures; the journal, PID check and directories are real.
+function interrupt({home,dir,pkg,options}, point) {
+  const script = `
+    const fs = require("node:fs"), path = require("node:path");
+    const {home,dir,pkg,options,point,target,receiver,names} = JSON.parse(fs.readFileSync(0,"utf8"));
+    const renameSync = (a,b) => {
+      fs.renameSync(a,b);
+      if (point==="locked" && b.endsWith(".lock") || point==="old" && a===dir ||
+          point==="new" && b===dir) process.exit(77);
+    };
+    function execFileSync(_,args) {
+      if (args[0]==="status") return JSON.stringify({serverId:target,daemonVersion:options.minimum});
+      if (args[1]==="install" || args[1]==="reload") process.exit(77);
+      return JSON.stringify(point==="install" ? [] : [{id:"port-bridge",enabled:true,path:dir,
+        status:"running",installation:{identity:{kind:"directory",path:dir}}}]);
+    }
+    const load = name => name==="node:fs" ? {...fs,renameSync} : name==="node:os" ?
+      {homedir:()=>home} : name==="node:child_process" ? {execFileSync} : require(name);
+    const stdin=Object.assign(new (require("node:events").EventEmitter)(),{pause(){},setEncoding(){},setRawMode(){}});
+    if (point==="install") options.mode="install";
+    new Function("require","process","console","setTimeout",receiver)(load,
+      {pid:process.pid,argv:["node",target,pkg.sha256,String(pkg.payload.length),JSON.stringify(names),
+        JSON.stringify(options)],stdin,platform:"linux"},console,setTimeout);
+    stdin.emit("data",pkg.payload);
+    process.exit(1);
+  `;
+  const child=spawnSync(process.execPath,["--input-type=commonjs","-e",script],{encoding:"utf8",timeout:10000,
+    input:JSON.stringify({home,dir,pkg,options,point,target,receiver,names:runtimeFiles})});
+  assert.equal(child.status,77,child.stdout+child.stderr);
+}
+
+for (const [point,action] of [["locked","reload"],["old","restore"],["new","rollback"],
+    ["reload","rollback"],["install","unlock"]]) {
+  test("interrupted setup: "+point+" requires confirmed "+action, async t => {
+    const f=await fixture(t);
+    interrupt(f,point);
+    const {run,state,dir,home,before}=f;
+    const dest=point==="install" ? undefined : dir;
+    state.unregistered=!dest || point==="old";
+    const review={mode:"review",dir:dest};
+    assert.equal(run(review),"PB_RESULT:checked");
+    const [,op,version,token]=state.review.split(":");
+    assert.equal(op,action);
+    assert.equal(version,dest ? before : VERSION);
+    assert.equal(state.reloads,0);
+    assert.equal(run({...review,mode:"recover",token:"stale"}),"PB_RESULT:changed");
+    assert.equal(run({...review,mode:"recover",token}),"PB_RESULT:ok");
+    assert.equal(state.reloads,dest ? 1 : 0);
+    assert.equal(json(join(dir,"package.json")).version,before);
+    assert.equal(run(review),"PB_RESULT:no-recovery");
+    assert.ok(!readdirSync(home).includes(".port-bridge-install.lock"));
+  });
+}
+
+test("recovery refuses a live owner, managed install, changed backup or new destination", async t => {
+  const f=await fixture(t);
+  interrupt(f,"old");
+  const {home,state,dir,run}=f;
+  const review={mode:"review"};
+  state.live=true;
+  assert.equal(run(review),"PB_RESULT:locked");
+  state.live=false;
+  state.kind="git"; assert.equal(run(review),"PB_RESULT:changed");
+  state.kind="directory"; assert.equal(run(review),"PB_RESULT:checked");
+  const token=state.review.split(":").at(-1);
+  mkdirSync(dir);
+  writeFileSync(join(dir,"README.md"),"local edit");
+  assert.notEqual(run({mode:"recover",token}),"PB_RESULT:ok");
+  assert.equal(readFileSync(join(dir,"README.md"),"utf8"),"local edit");
+  rmSync(dir,{recursive:true});
+  const box=readdirSync(home).find(n=>n.startsWith(".port-bridge-backup-"));
+  appendFileSync(join(home,box,"previous","README.md"),"edited");
+  assert.equal(run({mode:"recover",token}),"PB_RESULT:modified");
+  assert.equal(state.reloads,0);
+});
 
 test("update keeps a verified backup and cannot reinstall the same version", async t => {
   const {state,dir,home,before,run}=await fixture(t);

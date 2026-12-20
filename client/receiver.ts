@@ -51,7 +51,7 @@ function fingerprint(dir) {
   const hash = sha([...hashes.keys()].sort().map(k=>k+"\0"+hashes.get(k)+"\n").join(""));
   return {hash, stamp};
 }
-function inspect(dir) {
+function inspect(dir, recovery = false) {
   const {hash, stamp} = fingerprint(dir);
   const pkg = JSON.parse(fs.readFileSync(path.join(dir,"package.json"),"utf8"));
   const version = pkg.version;
@@ -63,7 +63,7 @@ function inspect(dir) {
       JSON.parse(fs.readFileSync(path.join(dir,"paseo-plugin.json"),"utf8")).id !== "port-bridge") fail("modified");
   if (stamp ? stamp.hash !== hash || stamp.version !== version || stamp.profile !== profile :
       version !== "0.4.0" || hash !== legacy[profile]) fail("modified");
-  if (compare(plan.version, version) <= 0) fail("version");
+  if (compare(plan.version, version) <= 0 && !recovery) fail("version");
   return {hash, version, profile};
 }
 function preflight() {
@@ -103,13 +103,116 @@ function reload(dir) {
   const item = cli("plugin","ls").find(p=>p.id === "port-bridge");
   if (!item || item.path !== dir || item.status !== "running") fail("not-running");
 }
+// Publish a complete, non-empty lock directory before the first destructive
+// step. The filename is also the ownership claim: only one recovery process
+// can rename the observed journal. Never steal a lock on a timer.
+const lock = path.join(home,".port-bridge-install.lock");
+const exists = file => !!fs.lstatSync(file,{throwIfNoEntry:false});
+function acquire(record) {
+  if (exists(lock)) fail("locked");
+  const pending = fs.mkdtempSync(path.join(home,".port-bridge-lock-"));
+  const file = require("node:crypto").randomUUID()+"."+process.pid+".json";
+  fs.writeFileSync(path.join(pending,file),JSON.stringify({id, ...record}),{mode:0o600,flag:"wx",flush:true});
+  try {
+    if (exists(lock)) fail("locked");
+    fs.renameSync(pending,lock);
+  } catch {
+    fs.unlinkSync(path.join(pending,file));
+    fs.rmdirSync(pending);
+    fail("locked");
+  }
+  return file;
+}
+function release(file) {
+  const retired = path.join(home,".port-bridge-done-"+file);
+  if (!exists(path.join(lock,file)) || exists(retired)) fail("changed");
+  fs.renameSync(lock,retired);
+  fs.unlinkSync(path.join(retired,file));
+  fs.rmdirSync(retired);
+}
+function recovery() {
+  if (!exists(lock)) fail("no-recovery");
+  if (fs.realpathSync(lock)!==lock || !fs.lstatSync(lock).isDirectory()) fail("unknown-lock");
+  const entries = fs.readdirSync(lock), file = entries[0];
+  const match = /^([a-f0-9-]{36})\.([1-9]\d{0,9})\.json$/.exec(file);
+  if (entries.length!==1 || !match) fail("unknown-lock");
+  const journal = path.join(lock,file), st = fs.lstatSync(journal);
+  if (!st.isFile() || st.nlink!==1 || st.size>32768) fail("unknown-lock");
+  try { process.kill(Number(match[2]),0); fail("locked"); }
+  catch(e) { if (e.code!=="ESRCH") fail("locked"); }
+  const raw = fs.readFileSync(journal,"utf8");
+  const {id:target,dir,box,before,after,version} = JSON.parse(raw);
+  if (target!==id || cli("status").serverId!==id) fail("wrong-host");
+  const list = cli("plugin","ls");
+  const item = list.find(p=>p.id==="port-bridge");
+  if (list.some(p=>p.id==="relay-ports-poc") || (item && (!item.enabled ||
+      item.installation?.identity?.kind!=="directory" || item.installation.identity.path!==dir ||
+      item.path!==dir))) fail("changed");
+  // A missing installation directory can also suppress the runtime listing.
+  // Desktop still has to verify the configured directory through the API.
+  if (plan.dir!== (item || box ? dir : undefined)) fail("changed");
+  function verified(folder,hash) {
+    if (inspect(folder,true).hash!==hash) fail("modified");
+  }
+  let action, old;
+  if (box) {
+    if ((!item && exists(dir)) || !before || path.dirname(box)!==path.dirname(dir) ||
+        !/^\.port-bridge-backup-[a-zA-Z0-9]+$/.test(path.basename(box)) ||
+        fs.realpathSync(box)!==box) fail("changed");
+    old = path.join(box,"previous");
+    if (exists(old)) {
+      verified(old,before);
+      if (exists(dir)) {
+        verified(dir,after);
+        if (exists(path.join(box,"interrupted"))) fail("changed");
+        action="rollback";
+      } else action="restore";
+    } else {
+      verified(dir,before);
+      action="reload";
+    }
+  } else {
+    if (path.dirname(dir)!==home || !/^\.port-bridge-[a-zA-Z0-9]+$/.test(path.basename(dir))) fail("changed");
+    verified(dir,after);
+    action=item ? "reload" : "unlock";
+  }
+  compare(version,version);
+  const token = sha(file+"\n"+raw+"\n"+action);
+  if (plan.mode==="review") {
+    console.log("PB_REPAIR:"+action+":"+version+":"+token);
+    return finish("checked");
+  }
+  if (token!==plan.token) fail("changed");
+  const claim = match[1]+"."+process.pid+".json";
+  fs.renameSync(journal,path.join(lock,claim));
+  // On failure keep the journal, including after a second interruption.
+  if (action==="rollback") {
+    verified(dir,after);
+    fs.renameSync(dir,path.join(box,"interrupted"));
+  }
+  if (action==="rollback" || action==="restore") {
+    verified(old,before);
+    if (exists(dir)) fail("changed");
+    fs.renameSync(old,dir);
+  }
+  if (action!=="unlock") {
+    verified(dir,box ? before : after);
+    reload(dir);
+    verified(dir,box ? before : after);
+  }
+  release(claim);
+  finish("ok");
+}
 function register(files) {
   const dir = fs.mkdtempSync(path.join(home,".port-bridge-"));
   const local = "./"+path.basename(dir);
   if (!/^\.\/\.port-bridge-[a-zA-Z0-9]+$/.test(local)) fail("path");
-  writePackage(dir,files);
+  const after = writePackage(dir,files);
+  const file = acquire({dir,after,version:plan.version});
+  try { preflight(); } catch(e) { release(file); throw e; }
   cli("plugin","install",local);
   reload(dir);
+  release(file);
 }
 function update(files) {
   const dir = plan.dir;
@@ -117,23 +220,32 @@ function update(files) {
   const next = path.join(box,"next"), old = path.join(box,"previous");
   fs.mkdirSync(next,{mode:0o700});
   const hash = writePackage(next,files);
-  preflight();
-  fs.renameSync(dir,old);
+  const file = acquire({dir,box,before:plan.hash,after:hash,version:plan.before});
+  try {
+    preflight();
+    fs.renameSync(dir,old);
+  } catch(e) { release(file); throw e; }
   let swapped = false;
   try {
-    if (inspect(old).hash !== plan.hash) fail("changed");
+    if (inspect(old).hash !== plan.hash || exists(dir)) fail("changed");
     fs.renameSync(next,dir);
     swapped = true;
     reload(dir);
-    if (fingerprint(dir).hash !== hash) fail("checksum");
+    if (inspect(dir,true).hash !== hash) fail("checksum");
   } catch {
     try {
-      if (swapped) fs.renameSync(dir,path.join(box,"failed"));
+      if (swapped) {
+        if (inspect(dir,true).hash!==hash) fail("changed");
+        fs.renameSync(dir,path.join(box,"failed"));
+      }
+      if (exists(dir)) fail("changed");
       fs.renameSync(old,dir);
       reload(dir);
     } catch { fail("rollback-failed"); }
+    release(file);
     fail("rolled-back");
   }
+  release(file);
 }
 function receivePackage(data) {
   const bytes = Buffer.from(data,"base64");
@@ -143,24 +255,24 @@ function receivePackage(data) {
   const meta = JSON.parse(files["package.json"]), manifest = JSON.parse(files["paseo-plugin.json"]);
   if (manifest.id !== "port-bridge" || meta.name !== "paseo-port-bridge" ||
       meta.version !== plan.version || manifest.requirements.paseo !== ">="+plan.minimum) fail("package");
-  const lock = path.join(home,".port-bridge-install.lock");
-  fs.mkdirSync(lock,{mode:0o700});
-  try {
-    if (plan.mode === "update") update(files);
-    else { preflight(); register(files); }
-  } finally { fs.rmdirSync(lock); }
+  if (exists(lock)) fail("locked");
+  if (plan.mode === "update") update(files);
+  else { preflight(); register(files); }
 }
 function failed(error) {
   finish(["wrong-host","exists","checksum","package","not-running","modified","changed","version",
-    "incompatible","rolled-back","rollback-failed"].includes(error.message) ? error.message : "cli");
+    "locked","no-recovery","unknown-lock","incompatible","rolled-back","rollback-failed"].includes(error.message) ? error.message : "cli");
 }
 setTimeout(()=>process.exit(1),180000).unref();
 try {
-  const current = preflight();
-  if (plan.mode === "inspect") {
+  if (plan.mode==="review" || plan.mode==="recover") recovery();
+  else if (plan.mode === "inspect") {
+    const current = preflight();
     console.log("PB_CHECK:" + current.version + ":" + current.profile + ":" + current.hash);
     finish("checked");
   } else {
+    if (exists(lock)) fail("locked");
+    preflight();
     let data = "";
     process.stdin.setRawMode(true);
     process.stdin.setEncoding("utf8");

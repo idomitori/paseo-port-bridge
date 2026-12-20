@@ -63,15 +63,32 @@ export function endpoint(side: "listen" | "connect", key: Uint8Array,
     for (const { socket } of peers.values()) socket.destroy();
     peers.clear();
   }
-  async function start() {
+  async function start(signal?: AbortSignal) {
+    if (signal?.aborted) stop();
+    if (closed) throw Error("Listener startup canceled");
     if (!listener) return;
+    const server = listener;
     await new Promise<void>((resolve, reject) => {
-      listener.once("error", reject);
-      listener.listen({ host, port, exclusive: true }, () => {
-        listener.off("error", reject);
-        listener.on("error", () => { if (!closed) { stop(); onFailure?.(); } });
+      function cleanup() {
+        server.off("listening", ready);
+        server.off("close", canceled);
+        server.off("error", failed);
+        signal?.removeEventListener("abort", stop);
+      }
+      function failed(error: Error) { cleanup(); reject(error); }
+      function canceled() { failed(Error("Listener startup canceled")); }
+      function ready() {
+        if (closed) return canceled();
+        cleanup();
+        server.on("error", () => { if (!closed) { stop(); onFailure?.(); } });
         resolve();
-      });
+      }
+      signal?.addEventListener("abort", stop, { once: true });
+      server.once("close", canceled);
+      server.once("error", failed);
+      server.once("listening", ready);
+      try { server.listen({ host, port, exclusive: true }); }
+      catch (e) { cleanup(); reject(e); }
     });
   }
   async function receive(bytes: Uint8Array) {

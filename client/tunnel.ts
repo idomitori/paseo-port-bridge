@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { benchmark, type Sample } from "./benchmark";
+import { presenceSender } from "./connections";
 import { pipe } from "./pipe";
 import { sessionKey } from "./web";
 import type { Route } from "../shared/routes";
@@ -11,6 +12,7 @@ import { DATA, FIN, OPEN, RESET } from "../shared/wire";
 type Results = Awaited<ReturnType<typeof benchmark>>;
 export type Host = State & {
   id: string; label: string; platform: string; version?: string;
+  presence: ReturnType<typeof presenceSender>;
   announce(peers: string[]): Promise<boolean>;
   respond(id: string, result?: string, error?: string): Promise<boolean>;
   createTunnel(local: Host, remote: Host, route: Route): Tunnel;
@@ -26,15 +28,12 @@ export type Host = State & {
 
 export function hostApi(client: PluginClientContext,
   identity: Pick<Host, "id" | "label" | "platform" | "version"> & State, token: string): Host {
-  let announced = Promise.resolve(true);
+  const sender = presenceSender(peers => client.rpc(presence, { client: token, peers }));
   const host: Host = {
     ...identity,
     createTunnel: (local, remote, route) => new Tunnel(local, remote, route),
-    // Do not let an older RPC replace the latest peer set after a reconnect.
-    announce: peers => {
-      announced = announced.catch(() => false).then(() => client.rpc(presence, { client: token, peers }));
-      return announced;
-    },
+    presence: sender,
+    announce: sender.announce,
     respond: (id, result, error) => client.rpc(reply, { client: token, id, result, error }),
     command: input => client.rpc(command, input),
     discover: () => client.rpc(discover, {}),

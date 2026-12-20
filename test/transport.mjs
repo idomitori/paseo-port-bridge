@@ -72,6 +72,26 @@ test("loopback bridge: parallel binary echo, half-close, key, cleanup", { timeou
   assert.equal(local.address(), null);
 });
 
+test("immediate stop or abort settles bind and releases the port", { timeout: 2000 }, async () => {
+  const make = port => endpoint("listen", randomBytes(16), async () => {}, port);
+  const initial = make(0);
+  await initial.start();
+  const { port } = initial.address();
+  initial.stop();
+  for (const mode of ["stop", "abort", "already aborted"]) {
+    const e = make(port), controller = new AbortController();
+    if (mode === "already aborted") controller.abort();
+    const pending = e.start(controller.signal);
+    if (mode === "stop") { e.stop(); e.stop(); } else controller.abort();
+    await assert.rejects(pending, /canceled/);
+    assert.equal(e.address(), null);
+    await assert.rejects(e.start(), /canceled/);
+    const next = make(port);
+    await next.start();
+    next.stop();
+  }
+});
+
 test("first payload travels with OPEN; server-first connection opens without data", { timeout: 3000 }, async t => {
   const key = randomBytes(16);
   const frames = [];

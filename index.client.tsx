@@ -32,6 +32,7 @@ export default function contribute(client: PluginClientContext) {
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let sub: ReturnType<typeof client.subscribe> | undefined;
   function unregister() {
+    self?.presence.dispose();
     if (self) registry.remove(self);
     self = undefined;
   }
@@ -62,7 +63,8 @@ export default function contribute(client: PluginClientContext) {
   watch();
 
   function Screen(props: PluginScreenProps) {
-    return <Ports {...props} getSourceId={() => self?.id} getPackage={profile => client.rpc(getDistribution, { profile })} connections={registry} hostError={() => error} />;
+    return <Ports {...props} getSourceId={() => self?.id} getPackage={profile => client.rpc(getDistribution, { profile })} connections={registry} hostError={() => error || ([...registry.hosts.values()].some(h => h.presence?.retrying)
+        ? "Retrying Desktop presence. Auto-connect may be delayed." : "")} />;
   }
   register(Screen);
   return () => {

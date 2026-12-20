@@ -59,7 +59,7 @@ test("receiver refuses wrong daemon, prototype, duplicate and corrupted package;
     const load = name => name === "node:os" ? {homedir:()=>home} :
       name === "node:child_process" ? {execFileSync} : require(name);
     new Function("require","process","console","setTimeout",receiver)(load,
-      {argv:["node",target,pkg.sha256,String(data.length),JSON.stringify(runtimeFiles),
+      {pid:process.pid,argv:["node",target,pkg.sha256,String(data.length),JSON.stringify(runtimeFiles),
         JSON.stringify({mode:"install",version:pkg.version,profile:"runtime",minimum})],stdin,platform:"linux"},
       {log:s=>messages.push(s)}, () => ({unref(){}}));
     stdin.emit("data", data);

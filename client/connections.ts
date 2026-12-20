@@ -6,6 +6,45 @@ import { RoutePanel, type Row } from "./panel.ts";
 export type { Row } from "./panel";
 type Factory = (destination: Host, source: Host, route: Route) => Tunnel;
 
+// Owned by one control subscription, including across shared-registry reloads.
+// Only presence is replayable. At most one RPC and one latest snapshot.
+export function presenceSender(send: (ids: string[]) => Promise<boolean>) {
+  let latest: string[] | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let busy = false, disposed = false, failures = 0;
+  async function flush(): Promise<boolean> {
+    if (busy || disposed || !latest) return false;
+    busy = true;
+    const ids = latest;
+    latest = undefined;
+    try {
+      if (!await send(ids)) throw Error("Presence rejected");
+      failures = 0;
+      return true;
+    } catch {
+      if (!disposed && !latest) {
+        latest = ids;
+        const ms = Math.min(30000, 2000 * 2 ** failures++);
+        timer = setTimeout(() => { timer = undefined; void flush(); }, ms);
+      }
+      return false;
+    } finally {
+      busy = false;
+      if (latest && !timer) void flush();
+    }
+  }
+  return {
+    announce(ids: string[]) {
+      if (!disposed) latest = ids;
+      clearTimeout(timer);
+      timer = undefined;
+      return flush();
+    },
+    get retrying() { return failures > 0; },
+    dispose() { disposed = true; latest = undefined; clearTimeout(timer); },
+  };
+}
+
 // Only Desktop entries join the shared registry and open tunnels.
 export class Connections extends RoutePanel {
   hosts = new Map<string, Host>();

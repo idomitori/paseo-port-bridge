@@ -5,7 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { VERSION, type Profile, type Package } from "../shared/distribution";
 import type { RoutePanel } from "./panel";
 import { checkConfig, canUpdate, inventory, type Check, type Entry } from "./inventory";
-import { install, inspectUpdate, type Checked } from "./install";
+import { install, inspectUpdate, recovery, type Repair, type Checked } from "./install";
 
 export function useInventory(hosts: readonly PluginHostSummary[], c: RoutePanel) {
   const [revision, refresh] = useState(0);
@@ -35,6 +35,7 @@ export function hostInfo(h: Entry) {
 
 type Workspace = { id: string; name: string };
 type Plan = { target: string; workspaces: Workspace[] } & (
+  { step: "review" } | { step: "recover"; repair: Repair; workspace: Workspace } |
   { step: "inspect" } | { step: "install"; pkg: Package } |
   { step: "update"; pkg: Package; checked: Checked; workspace: Workspace }
 );
@@ -54,10 +55,13 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
   const target = entries.find(h => h.id === plan?.target);
   const source = entries.find(h => h.id === sourceId);
   const available = !!source?.ready && source.version === VERSION;
+  const repairable = (h: Entry) => h.id !== sourceId &&
+    ["Not installed", "Installed · not ready", "Ready"].includes(h.status);
   const valid = available && !!target && !!plan &&
+    (plan.step === "review" || plan.step === "recover" ? repairable(target) :
     (plan.step === "inspect" || plan.pkg.source === sourceId) &&
     (plan.step === "install" ? target.status === "Not installed" :
-      canUpdate(target, sourceId) && (plan.step === "inspect" || !target.version || target.version === plan.checked.version));
+      canUpdate(target, sourceId) && (plan.step === "inspect" || !target.version || target.version === plan.checked.version)));
 
   async function run(label: string, action: () => Promise<void>) {
     if (lock.current) return;
@@ -69,7 +73,7 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
     catch (e) { setMessage(e instanceof Error ? e.message : "Could not reach this host."); }
     finally { lock.current = false; setBusy(""); }
   }
-  function prepare(id: string, update = false) {
+  function prepare(id: string, update = false, repair = false) {
     return run("Checking " + name(id) + "…", async () => {
       const api = getPaseoClient(id);
       if (update && (await api.config.get()).config.plugins?.["port-bridge"]?.source !== "directory")
@@ -78,12 +82,24 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
       const workspaces = spaces.filter(s => !s.background && !s.archivingAt)
         .map(s => ({ id: s.id, name: s.title || s.name || s.workspaceDirectory }));
       if (!workspaces.length) throw Error("Open a workspace on the destination first.");
-      if (update) setPlan({ step: "inspect", target: id, workspaces });
+      if (repair) setPlan({ step: "review", target: id, workspaces });
+      else if (update) setPlan({ step: "inspect", target: id, workspaces });
       else setPlan({ step: "install", target: id, pkg: await getPackage("runtime"), workspaces });
     });
   }
   function confirm(p: Plan, workspace: Workspace) {
     if (!valid) return;
+    if (p.step === "review") return run("Checking recovery…", async () => {
+      const repair = await recovery(getPaseoClient(p.target), p.target, workspace.id);
+      setPlan({ ...p, step: "recover", workspace, repair });
+    });
+    if (p.step === "recover") return run("Recovering…", async () => {
+      try {
+        await recovery(getPaseoClient(p.target), p.target, p.workspace.id, p.repair);
+        setMessage(p.repair.action === "unlock" ? "Setup unlocked. No plugin was registered." :
+          "Recovered " + name(p.target) + ". Wait for Ready and check the version.");
+      } finally { refresh(); }
+    });
     if (p.step === "inspect") return run("Verifying " + name(p.target) + "…", async () => {
       const checked = await inspectUpdate(getPaseoClient(p.target), p.target, workspace.id);
       if (target?.version && target.version !== checked.version)
@@ -122,6 +138,7 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
         <Text selectable style={{ ...muted, color: h.ready ? colors.statusSuccess : muted.color }}>{hostInfo(h)}</Text>
       </View>
       {available && h.status === "Not installed" && action("Install…", () => void prepare(h.id))}
+      {available && repairable(h) && action("Check recovery…", () => void prepare(h.id, false, true))}
       {available && canUpdate(h, sourceId) &&
         action(h.version ? "Update…" : "Check version…", () => void prepare(h.id, true))}
     </View>)}
@@ -145,7 +162,22 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
     {!!settings.saveError && <Text style={muted}>{settings.saveError}</Text>}
     {!!busy && <Text style={muted}>{busy}</Text>}
     {!!message && <Text selectable style={muted}>{message}</Text>}
-    {plan && <View style={{ gap: 6, padding: 10, backgroundColor: colors.surface0, borderRadius: 8 }}>
+    {plan && (plan.step === "review" || plan.step === "recover" ? <View style={{ gap: 8, padding: 10 }}>
+      <Text selectable style={{ color: colors.foreground }}>Recovery on {name(plan.target)} ({plan.target})</Text>
+      {plan.step === "review" ? <Text style={muted}>
+        Check for interrupted setup using Node.js and Paseo CLI in a trusted workspace. No changes yet.
+      </Text> : <Text selectable style={muted}>
+        {plan.repair.action === "unlock" ? "Clear the abandoned lock. Leave the unregistered files in place." :
+          (plan.repair.action === "reload" ? "Reload the verified installation" :
+          "Restore the previous installation and keep staged files") +
+          " at " + plan.repair.dir + " (v" + plan.repair.version + "). This interrupts active sessions."}
+        {" Via " + plan.workspace.name + "."}
+      </Text>}
+      {!valid ? <Text style={muted}>Host state changed. Check again.</Text> :
+        plan.step === "recover" ? action("Confirm recovery", () => void confirm(plan, plan.workspace)) :
+        plan.workspaces.map(w => action("Check via " + w.name, () => void confirm(plan, w), w.id))}
+      {action("Cancel", () => setPlan(undefined))}
+    </View> : <View style={{ gap: 6, padding: 10, backgroundColor: colors.surface0, borderRadius: 8 }}>
       <Text selectable style={{ color: colors.foreground }}>
         {plan.step === "inspect" ? "Check Port Bridge on " : plan.step === "update" ?
           "Update v" + plan.checked.version + " → v" + plan.pkg.version + " on " :
@@ -169,6 +201,6 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
           () => void confirm(plan, w), w.id))) :
         <Text style={muted}>Host state changed. Refresh and try again.</Text>}
       {action("Cancel", () => setPlan(undefined))}
-    </View>}
+    </View>)}
   </View>;
 }

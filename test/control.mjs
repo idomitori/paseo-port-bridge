@@ -87,6 +87,59 @@ test("two windows: one owner, real state on both, retries are idempotent and own
   assert.deepEqual(saved.rules,[]);
 });
 
+test("presence heals a missed join and leave, without starting stopped rules", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const { presenceSender } = await import("../client/connections.ts");
+  const { hub, desktop, sockets, started } = await setup();
+  const a = desktop("A"), b = desktop("B");
+  await a.c.execute(forward);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  let drop = true;
+  const sender = presenceSender(async ids => {
+    if (drop) { drop = false; throw Error("offline"); }
+    hub.peers("A", ids);
+    return true;
+  });
+  a.local.announce = sender.announce;
+  a.c.remove(a.remote);
+  await flush();
+  assert.ok(sender.retrying);
+  t.mock.timers.tick(2000); await flush();
+  assert.equal(sockets.get(8080), "B");
+  assert.equal(sender.retrying, false);
+  hub.leave("B");
+  drop = true;
+  a.c.add(a.remote); await flush();
+  assert.equal(sockets.size, 0);
+  t.mock.timers.tick(2000); await flush();
+  assert.equal(sockets.get(8080), "A");
+  await a.c.execute({...forward,op:"stop"});
+  drop = true;
+  a.c.remove(a.remote); await flush();
+  a.c.add(a.remote); await flush();
+  t.mock.timers.tick(60000); await flush();
+  assert.deepEqual(started, ["A","B","A"]);
+  assert.equal(sockets.size, 0);
+  sender.dispose();
+});
+
+test("presence coalesces changes and cancels retries on disposal", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const { presenceSender } = await import("../client/connections.ts");
+  const calls = [];
+  const sender = presenceSender(async ids => { calls.push(ids); throw Error("offline"); });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  sender.announce(["A"]); sender.announce(["B"]); sender.announce(["C"]);
+  await flush();
+  t.mock.timers.tick(1999); await flush();
+  assert.deepEqual(calls, [["A"],["C"]]);
+  t.mock.timers.tick(1); await flush();
+  assert.deepEqual(calls.at(-1), ["C"]);
+  sender.dispose();
+  t.mock.timers.tick(60000); await flush();
+  assert.equal(calls.length, 3);
+});
+
 test("no success on listener failure; preserve manual route, reject stale source and overlapping edits", async () => {
   const { desktop, saved, sockets } = await setup({fail:true});
   const { c } = desktop("A");

@@ -19,7 +19,10 @@ const errors: Record<string, string> = {
   version: "Only a newer stable Port Bridge release can be installed.",
   incompatible: "Update Paseo on the destination first. Requires " + minimum + " or newer.",
   "rolled-back": "Update failed. The previous installation was restored and reloaded.",
-  "rollback-failed": "Recovery needs attention. Inspect the .port-bridge-backup-* folder next to the installation.",
+  "rollback-failed": "Recovery needs attention. Use Hosts → Check recovery… before retrying.",
+  locked: "Setup is active or was interrupted. Wait for it to finish or use Check recovery…",
+  "no-recovery": "No interrupted installation found.",
+  "unknown-lock": "Unrecognized setup lock. Inspect the installation and backup manually.",
 };
 
 async function wait(t: Terminal, stage: "ready" | "checked" | "ok", finished: () => void) {
@@ -82,6 +85,33 @@ async function transfer(api: Api, id: string, workspaceId: string, pkg?: Package
   } finally {
     // Losing the terminal connection during a swap must not kill rollback.
     // The receiver exits on its own after returning the result.
+    if (!committing) await t.kill().catch(() => {});
+  }
+}
+
+export type Repair = {
+  action: "restore" | "rollback" | "reload" | "unlock";
+  token: string; version: string; dir?: string;
+};
+
+// A broken destination may have no live plugin subscription. Use the same
+// trusted workspace and daemon checks as setup, without sending a package.
+export async function recovery(api: Api, id: string, workspaceId: string, confirm?: Repair): Promise<Repair> {
+  const { config } = await api.config.get();
+  const dir = await destination(api, id, !!config.plugins?.["port-bridge"]);
+  if (confirm && confirm.dir !== dir) throw Error(errors.changed);
+  const options = { mode: confirm ? "recover" : "review", dir, token: confirm?.token };
+  const t = await api.terminals.create({ workspaceId, name: "Port Bridge · recovery",
+    command: "node", args: ["-e", receiver, id, "-", "0", "[]", JSON.stringify(options)],
+    size: { rows: 24, cols: 150 } });
+  let committing = !!confirm;
+  try {
+    const output = await wait(t, confirm ? "ok" : "checked", () => { committing = false; });
+    if (confirm) return confirm;
+    const match = /PB_REPAIR:(restore|rollback|reload|unlock):([\d.]+):([a-f0-9]{64})/.exec(output);
+    if (!match) throw Error(errors.changed);
+    return { dir, action: match[1] as Repair["action"], version: match[2]!, token: match[3]! };
+  } finally {
     if (!committing) await t.kill().catch(() => {});
   }
 }

@@ -81,6 +81,30 @@ the previous directory and reload it. After an interruption or a failed
 rollback, inspect the backup and **Settings → Plugins** before retrying.
 Route settings are separate from the plugin directory and are not rewritten.
 
+### Recover interrupted setup
+
+Starting with a **0.5.1 or newer installer**, setup records the operation in
+`~/.port-bridge-install.lock` on the destination before switching directories
+or registering a plugin. If setup is interrupted, wait for the installer and
+any Paseo CLI commands to exit. Do not delete the lock or move files by hand.
+
+1. In Desktop, open **Hosts** from a working Port Bridge 0.5.1 or newer host.
+   Choose **Check recovery…** on the affected host, even if its plugin is
+   not ready. Select a trusted workspace for the read-only check.
+2. Review the destination and proposed action. **Cancel** changes nothing.
+   **Confirm recovery** repeats the checks and claims that specific operation.
+   An interrupted update restores the verified previous version, retaining
+   the replacement in the backup folder, or reloads the old version if
+   already in place. A first install reloads a registered copy or clears
+   the abandoned lock without registering or deleting staged files.
+3. Check **Settings → Plugins**, the running version, **Ready** and each
+   required service. Only Auto forwards reconnect after a reload.
+
+A live or unverifiable owner, an unknown lock (including older installers),
+a managed installation or unexpected file changes stop automated recovery.
+Inspect the destination and backup manually in these cases. No recovery
+is triggered by age alone. This handles process interruption, not disk loss.
+
 ## Usage
 
 Open **Port Bridge** from any participating host. Paseo owns the screen header
@@ -105,6 +129,8 @@ ports. Destination port collisions and routing through another configured
 forward are rejected. Only TCP over 127.0.0.1, not UDP or IPv6.
 
 **Auto** restores a row after startup/disconnect with a 2–30 s backoff.
+Desktop also retries a missed host availability update with the latest
+host list, without repeating user commands.
 Disabling it leaves the current tunnel up. **Stop** closes only that row
 and disables auto. **More → Delete** removes it after confirmation.
 Closing the screen does not stop forwarding. Reconnect does not restore
