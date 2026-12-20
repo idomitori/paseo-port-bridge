@@ -1,5 +1,5 @@
 import { openExternalUrl, useHosts, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { RoutePanel, Row } from "./panel";
 import type { MobileController } from "./mobile";
@@ -26,6 +26,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const [expanded, setExpanded] = useState("");
   const [confirm, setConfirm] = useState("");
   const [openHere, setOpenHere] = useState("");
+  const viewport = useRef<ScrollView>(null);
   const [width, setWidth] = useState(0);
   const hosts = useHosts();
   // A phone can be paired to only one daemon. Reachability is determined
@@ -180,7 +181,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
       </View>}
     </View>;
   }
-  return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+  return <ScrollView ref={viewport} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     style={{ backgroundColor: colors.surface0 }} onLayout={e => setWidth(e.nativeEvent.layout.width)}
     contentContainerStyle={{ padding: compact ? 10 : 20, alignItems: "center" }}>
     <View style={{ width: "100%", maxWidth: 1320, gap: 10 }}>
@@ -209,7 +210,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
           <Text selectable style={muted}>{hostInfo(h)}</Text>
         </View>)}
       </View> : getPackage && <HostList sourceId={getSourceId?.() ?? host.id} agentHost={host.label} entries={entries} theme={theme} refresh={refresh} name={name} getPackage={getPackage} />)}
-      {adding && <Editor c={c} entries={entries} manage={mobile ? undefined : () => setShowHosts(true)}
+      {adding && <Editor viewport={viewport} c={c} entries={entries} manage={mobile ? undefined : () => setShowHosts(true)}
         compact={compact} inline={inline} name={name} theme={theme} close={() => setAdding(false)} />}
       {connected && (!adding || rows.length > 0) && <View style={{ borderWidth: 1, borderRadius: 10, borderColor: colors.border, backgroundColor: colors.surface1 }}>
         {!compact && <View style={{ ...line, paddingHorizontal: 12, paddingVertical: 8 }}>

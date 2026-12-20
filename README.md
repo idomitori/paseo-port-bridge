@@ -89,7 +89,7 @@ or registering a plugin. If setup is interrupted, wait for the installer and
 any Paseo CLI commands to exit. Do not delete the lock or move files by hand.
 
 1. In Desktop, open **Hosts** from a working Port Bridge 0.5.1 or newer host.
-   Choose **Recovery… → Check recovery…** on the affected host, even if its plugin is
+   Choose **Recovery…** in the lower right, then **Check recovery…** on the affected host, even if its plugin is
    not ready. Select a trusted workspace for the read-only check.
 2. Review the destination and proposed action. **Cancel** changes nothing.
    **Confirm recovery** repeats the checks and claims that specific operation.
@@ -108,12 +108,15 @@ is triggered by age alone. This handles process interruption, not disk loss.
 ## Usage
 
 Open **Port Bridge** from any participating host. Paseo owns the screen header
-and host picker; they do not choose either endpoint. Choose **+ Add forward**. Choose the source host running the service, enter its TCP port, choose
-where to listen, and optionally enter a different port in **Map to port**.
-Select **Forward port** to start. With
-just two hosts the other endpoint is preselected. A blank port maps 1:1.
+and host picker; they do not choose either endpoint. Select **+ Add forward**,
+choose the source host running the service, enter its TCP port and choose
+where to listen. With just two hosts the other endpoint is preselected.
+Leave **Map to port** blank for the same port or enter a different one.
+Select **Forward port** to start.
 
-Focus the empty **Port** field or use its dropdown to see listening ports.
+On Desktop, host and port menus float over the table. Click outside or press
+Escape to dismiss them. Focus the empty **Port** field to see listening ports.
+On any device, use the arrow in the port field to open the suggestions.
 Selecting a suggestion fills the field and closes the list. You can type any
 valid port directly. The picker omits the current port and forwarded listeners.
 It reads IPv4 loopback/wildcard listening ports on demand

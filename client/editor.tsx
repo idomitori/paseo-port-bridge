@@ -1,12 +1,15 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Modal } from "@getpaseo/plugin/client/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { watchPicker } from "./web";
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { RoutePanel } from "./panel";
 import type { Entry } from "./inventory";
 import { conflict, portNumber, slot } from "../shared/routes";
 
 export const actionsWidth = 362;
 export const portWidth = 108;
+const compactPortWidth = 104;
 
 export function AutoSwitch({ theme, checked, disabled, label, toggle, caption, height }: {
   theme: PluginScreenProps["theme"]; checked: boolean; disabled: boolean; label: string;
@@ -27,13 +30,14 @@ export function AutoSwitch({ theme, checked, disabled, label, toggle, caption, h
 }
 
 type Props = {
+  viewport: RefObject<ScrollView | null>;
   inline: boolean;
   c: RoutePanel; entries: Entry[]; manage?(): void; theme: PluginScreenProps["theme"]; compact: boolean;
   close(): void; name(id: string): string;
 };
 type Side = "source" | "destination";
 
-export function Editor({ c, entries, manage, theme, compact, inline, name, close }: Props) {
+export function Editor({ c, entries, manage, theme, compact, inline, name, close, viewport }: Props) {
   const hosts = entries.filter(h => h.ready);
   const [source, setSource] = useState("");
   const [destination, setDestination] = useState("");
@@ -46,6 +50,16 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
   const [discovery, setDiscovery] = useState<{ host: string; ports: number[]; failed?: boolean }>();
   const from = hosts.some(h => h.id === source) ? c.hosts.get(source) : undefined;
   const to = hosts.some(h => h.id === destination) ? c.hosts.get(destination) : undefined;
+  const trigger = useRef<View>(null);
+  const popup = useRef<View>(null);
+  const [placement, setPlacement] = useState({ above: false, room: 280 });
+  useLayoutEffect(() => {
+    if (!choose) return;
+    if (choose === "ports" && !from) { setChoose(null); return; }
+    if (Platform.OS !== "web") return;
+    return watchPicker(trigger.current, popup.current, viewport.current?.getScrollableNode?.(),
+      (above, room) => setPlacement({ above, room }), () => setChoose(null));
+  }, [choose, compact, inline, viewport, from]);
   const color = theme.colors;
   const text = { color: color.foreground, fontSize: theme.fontSize?.base ?? 14 };
   const small = { color: color.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
@@ -89,7 +103,7 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
     setChoose(null);
   }
   function hostList(side: Side) {
-    return <View style={{ ...box, padding: 5, gap: 4 }}>
+    return <View style={{ ...box, padding: 5, gap: 4, flexShrink: 1 }}>
       {(entries.length > 4 || !!filter) && <TextInput style={{ ...box, ...text }} value={filter}
         accessibilityLabel="Search hosts" onChangeText={setFilter} placeholder="Search by name or ID"
         placeholderTextColor={color.foregroundMuted} />}
@@ -112,59 +126,14 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
         })}
         {!visible.length && <Text style={small}>No matching hosts.</Text>}
       </ScrollView>
-      {manage && entries.some(h => !h.ready) && <Pressable accessibilityRole="button" onPress={manage}
+      {manage && entries.some(h => !h.ready) && <Pressable accessibilityRole="button" onPress={() => { setChoose(null); manage(); }}
         style={{ minHeight: height, justifyContent: "center" }}>
         <Text style={{ ...small, color: color.accent }}>Manage hosts</Text>
       </Pressable>}
     </View>;
   }
-  function endpoint(side: Side) {
-    const out = side === "destination";
-    const id = out ? destination : source;
-    const label = out ? "Destination host" : "Source host";
-    const portLabel = out ? "Map to port" : "Port";
-    const expanded = choose === side;
-    const first = !out && !source && !choose;
-    const showPorts = !out && !!from && choose === "ports";
-    return <View style={{ flex: compact ? undefined : 1, gap: 5 }}>
-      <View style={row}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={{ ...small, color: expanded || first ? color.accent : small.color }}>{label}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={label + ": " + (id ? name(id) : "Select host")}
-            accessibilityState={{ expanded }} disabled={c.saving} onPress={() => {
-              setChoose(expanded ? null : side); setFilter("");
-            }} style={{ ...box, ...row, borderColor: expanded || first ? color.accent : color.border }}>
-            <Text numberOfLines={1} style={{ ...text, flex: 1, color: id ? color.foreground :
-              first ? color.accent : color.foregroundMuted }}>{id ? name(id) : out ? "Select destination" : "Choose source host"}</Text>
-            <Text style={small}>{expanded ? "⌃" : "⌄"}</Text>
-          </Pressable>
-        </View>
-        <View style={{ width: compact ? 104 : portWidth, gap: 4 }}>
-          <Text style={small}>{portLabel}</Text>
-          <View style={{ ...row, ...box, gap: 0, paddingHorizontal: 0 }}>
-            <TextInput style={{ ...text, flex: 1, minWidth: 0, minHeight: height - 2, paddingVertical: 0, paddingHorizontal: 7 }}
-              accessibilityLabel={portLabel} keyboardType="numeric" editable={!c.saving}
-              placeholder={out ? (route.port ? String(route.port) : "Same") : "e.g. 80"}
-              placeholderTextColor={color.foregroundMuted} value={out ? mapped : port}
-              onFocus={() => setChoose(!out && from && !port ? "ports" : null)}
-              onChangeText={v => {
-                if (out) setMapped(v);
-                else {
-                  setPort(v);
-                  setChoose(from && !v ? "ports" : null);
-                }
-              }} />
-            {!out && !!from && <Pressable accessibilityRole="button" accessibilityLabel="Detected ports"
-              accessibilityState={{ expanded: showPorts }} disabled={c.saving}
-              style={{ alignItems: "center", justifyContent: "center", width: compact ? 36 : 28, minHeight: height - 2 }}
-              onPress={() => setChoose(showPorts ? null : "ports")}>
-              <Text style={small}>{showPorts ? "⌃" : "⌄"}</Text>
-            </Pressable>}
-          </View>
-        </View>
-      </View>
-      {expanded && hostList(side)}
-      {showPorts && <View style={{ ...box, paddingVertical: 4 }}>
+  function portList() {
+    return <View style={{ ...box, paddingVertical: 4, flexShrink: 1 }}>
         <View style={row}>
           <Text style={{ ...small, flex: 1 }}>{!found ? "Finding TCP ports…" : found.failed ?
             "Discovery unavailable. Type a port." : !ports.length ?
@@ -183,7 +152,72 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
             <Text style={text}>{n}</Text>
           </Pressable>)}
         </ScrollView>}
-      </View>}
+      </View>;
+  }
+  function picker(side: Side, showPorts: boolean) {
+    const content = showPorts ? portList() : hostList(side);
+    if (Platform.OS !== "web") {
+      return <Modal open title={showPorts ? "Listening ports" : side === "source" ? "Source host" : "Destination host"}
+        onOpenChange={open => { if (!open) setChoose(null); }}>
+        <Modal.Content contentContainerStyle={{ padding: 10 }}>{content}</Modal.Content>
+      </Modal>;
+    }
+    return <View ref={popup} style={{
+      position: "absolute", zIndex: 2, maxHeight: placement.room,
+      ...(placement.above ? { bottom: height + 4 } : { top: "100%", marginTop: 4 }),
+      ...(showPorts ? { right: 0, width: "100%", maxWidth: 340 } :
+        { left: 0, right: compact ? -(compactPortWidth + 8) : 0 }),
+      borderRadius: 7, shadowColor: color.foreground, shadowOpacity: 0.15,
+      shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
+    }}>{content}</View>;
+  }
+  function endpoint(side: Side) {
+    const out = side === "destination";
+    const id = out ? destination : source;
+    const label = out ? "Destination host" : "Source host";
+    const portLabel = out ? "Map to port" : "Port";
+    const expanded = choose === side;
+    const first = !out && !source && !choose;
+    const showPorts = !out && !!from && choose === "ports";
+    return <View style={{ flex: compact ? undefined : 1, zIndex: expanded || showPorts ? 1 : 0 }}>
+      <View style={row}>
+        <View style={{ flex: 1, gap: 4, zIndex: expanded ? 1 : 0 }}>
+          <Text style={{ ...small, color: expanded || first ? color.accent : small.color }}>{label}</Text>
+          <Pressable ref={expanded ? trigger : undefined} accessibilityRole="button" accessibilityLabel={label + ": " + (id ? name(id) : "Select host")}
+            accessibilityState={{ expanded }} disabled={c.saving} onPress={() => {
+              setChoose(expanded ? null : side); setFilter("");
+            }} style={{ ...box, ...row, borderColor: expanded || first ? color.accent : color.border }}>
+            <Text numberOfLines={1} style={{ ...text, flex: 1, color: id ? color.foreground :
+              first ? color.accent : color.foregroundMuted }}>{id ? name(id) : out ? "Select destination" : "Choose source host"}</Text>
+            <Text style={small}>{expanded ? "⌃" : "⌄"}</Text>
+          </Pressable>
+          {expanded && picker(side, false)}
+        </View>
+        <View style={{ width: compact ? compactPortWidth : portWidth, gap: 4 }}>
+          <Text style={small}>{portLabel}</Text>
+          <View ref={showPorts ? trigger : undefined} style={{ ...row, ...box, gap: 0, paddingHorizontal: 0 }}>
+            <TextInput style={{ ...text, flex: 1, minWidth: 0, minHeight: height - 2, paddingVertical: 0, paddingHorizontal: 7 }}
+              accessibilityLabel={portLabel} keyboardType="numeric" editable={!c.saving}
+              placeholder={out ? (route.port ? String(route.port) : "Same") : "e.g. 80"}
+              placeholderTextColor={color.foregroundMuted} value={out ? mapped : port}
+              onFocus={() => setChoose(Platform.OS === "web" && !out && from && !port ? "ports" : null)}
+              onChangeText={v => {
+                if (out) setMapped(v);
+                else {
+                  setPort(v);
+                  setChoose(Platform.OS === "web" && from && !v ? "ports" : null);
+                }
+              }} />
+            {!out && !!from && <Pressable accessibilityRole="button" accessibilityLabel="Detected ports"
+              accessibilityState={{ expanded: showPorts }} disabled={c.saving}
+              style={{ alignItems: "center", justifyContent: "center", width: compact ? 36 : 28, minHeight: height - 2 }}
+              onPress={() => setChoose(showPorts ? null : "ports")}>
+              <Text style={small}>{showPorts ? "⌃" : "⌄"}</Text>
+            </Pressable>}
+          </View>
+        </View>
+      </View>
+      {showPorts && picker(side, true)}
     </View>;
   }
 
@@ -202,9 +236,9 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
         </Pressable>
       </View>
     </View>;
-  return <View style={{ gap: 10, padding: 12, backgroundColor: color.surface1,
+  return <View style={{ gap: 10, padding: 12, zIndex: choose ? 1 : 0, backgroundColor: color.surface1,
     borderRadius: 9, borderWidth: 1, borderColor: color.border }}>
-    <View style={{ ...row, flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "flex-start" }}>
+    <View style={{ ...row, zIndex: 1, flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "flex-start" }}>
       {endpoint("source")}
       {!compact && <Text style={{ ...small, paddingTop: 28, textAlign: "center", width: 18 }}>→</Text>}
       {endpoint("destination")}

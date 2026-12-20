@@ -130,9 +130,6 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
   return <View style={{ padding: 12, gap: 6, backgroundColor: colors.surface1, borderRadius: 10 }}>
     <View style={{ ...row, justifyContent: "space-between" }}>
       <Text style={{ color: colors.foreground, fontWeight: "600" }}>Port Bridge hosts</Text>
-      {available && entries.some(repairable) && action(recoveryMode ? "Done" : "Recovery…", () => {
-        setRecoveryMode(!recoveryMode); setPlan(undefined); setMessage("");
-      })}
       {action("Refresh", () => { setPlan(undefined); setMessage(""); refresh(); })}
     </View>
     <Text style={muted}>Source: {name(sourceId)} · v{VERSION}. Select another source in the screen header.</Text>
@@ -153,17 +150,26 @@ export function HostList({ entries, theme, name, getPackage, refresh, agentHost,
     <Text style={muted}>Applies to interactive agents on the host selected in the screen header.
       Read only includes hosts, forwards and listening ports. Manage allows changing forwards
       across connected hosts and running data transfers. Only enable it for trusted agents.</Text>
-    {settings.status === "ready" ? <View style={row}>
-      {(["off", "read", "manage"] as const).map(access =>
-        <Pressable key={access} accessibilityRole="radio" accessibilityState={{checked: settings.values.access === access}}
-          disabled={settings.saving || settings.values.access === access}
-          onPress={() => void settings.save({ access }, settings.revision)}
-          style={{ padding: 9, borderRadius: 6, backgroundColor: settings.values.access === access ? colors.accent : colors.surface2 }}>
-          <Text style={{ ...muted, color: settings.values.access === access ? colors.accentForeground : colors.foreground }}>
-            {access === "off" ? "Off" : access === "read" ? "Read only" : "Manage"}
-          </Text>
-        </Pressable>)}
-    </View> : <Text style={muted}>{settings.status === "loading" ? "Loading…" : settings.error}</Text>}
+    <View style={row}>
+      {settings.status === "ready" ? <View style={row}>
+        {(["off", "read", "manage"] as const).map(access =>
+          <Pressable key={access} accessibilityRole="radio" accessibilityState={{checked: settings.values.access === access}}
+            disabled={settings.saving || settings.values.access === access}
+            onPress={() => void settings.save({ access }, settings.revision)}
+            style={{ padding: 9, borderRadius: 6, backgroundColor: settings.values.access === access ? colors.accent : colors.surface2 }}>
+            <Text style={{ ...muted, color: settings.values.access === access ? colors.accentForeground : colors.foreground }}>
+              {access === "off" ? "Off" : access === "read" ? "Read only" : "Manage"}
+            </Text>
+          </Pressable>)}
+      </View> : <Text style={muted}>{settings.status === "loading" ? "Loading…" : settings.error}</Text>}
+      {available && entries.some(repairable) && <Pressable accessibilityRole="button"
+        accessibilityHint="Check for an interrupted installation or update"
+        accessibilityState={{ expanded: recoveryMode, disabled: !!busy }} disabled={!!busy}
+        onPress={() => { setRecoveryMode(!recoveryMode); setPlan(undefined); setMessage(""); }}
+        style={{ marginLeft: "auto", padding: 8, opacity: busy ? 0.5 : 1 }}>
+        <Text style={muted}>{recoveryMode ? "Done" : "Recovery…"}</Text>
+      </Pressable>}
+    </View>
     {!!settings.saveError && <Text style={muted}>{settings.saveError}</Text>}
     {!!busy && <Text style={muted}>{busy}</Text>}
     {!!message && <Text selectable style={muted}>{message}</Text>}
