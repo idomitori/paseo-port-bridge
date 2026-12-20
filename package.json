@@ -1,6 +1,6 @@
 {
   "name": "paseo-port-bridge",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Forward TCP ports privately over your existing Paseo connections without SSH, a VPN, or a separate tunneling service.",
   "private": true,
   "repository": {

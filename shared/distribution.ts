@@ -1,5 +1,5 @@
 // Report the running build, not a possibly edited package.json on disk.
-export const VERSION = "0.6.3";
+export const VERSION = "0.6.4";
 export type Profile = "runtime" | "bundle";
 
 // Only stable major.minor.patch releases can be compared or deployed.

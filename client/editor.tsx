@@ -118,7 +118,7 @@ export function PortMapping({ c, row, name, compact, theme, globe, children }: {
     <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={"Edit destination port " + context}
       disabled={!destination || locked} onPress={() => setDraft(String(route.mapped))}
       style={({pressed}) => ({ ...center, flexDirection: "row", gap: 5, opacity: pressed ? 0.6 : 1 })}>
-      <Text style={text}>{route.mapped}</Text>
+      <Text style={{ ...text, width: Math.ceil(text.fontSize * 3.2), fontVariant: ["tabular-nums"] }}>{route.mapped}</Text>
       {!!destination && <Icon name="Pencil" size={13} color={colors.foregroundMuted} />}
     </Pressable>
     {globe}
@@ -373,7 +373,9 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
     borderRadius: 9, borderWidth: 1, borderColor: color.border }}>
     <View style={{ ...row, zIndex: 1, flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "flex-start" }}>
       {endpoint("source")}
-      {!compact && <Text style={{ ...small, paddingTop: 28, textAlign: "center", width: 18 }}>→</Text>}
+      {!compact && <View style={{ width: 18, height, alignSelf: "flex-end", alignItems: "center", justifyContent: "center" }}>
+        <Icon name="ArrowRight" size={16} color={small.color} />
+      </View>}
       {endpoint("destination")}
       {inline && actions}
     </View>

@@ -127,7 +127,9 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         <Text style={hostStyle} numberOfLines={1} selectable>{source}</Text>
         <Text style={numberStyle} selectable>{port}</Text>
       </View>
-      {!compact && <Text style={{ ...muted, width: 18 }}>{header ? "" : "→"}</Text>}
+      {!compact && <View style={{ width: 18, alignItems: "center", justifyContent: "center" }}>
+        {!header && <Icon name="ArrowRight" size={16} color={muted.color} />}
+      </View>}
       <View style={{ ...line, flex: compact ? undefined : 1, flexBasis: compact ? undefined : extra }}>
         {compact && <Text style={{ ...muted, width: 36 }}>To</Text>}
         <Text style={hostStyle} numberOfLines={1} selectable>{destination}</Text>
