@@ -1,4 +1,4 @@
-# Port Bridge
+# <img src="assets/icon.png" width="42" height="42" align="absmiddle" alt=""> Port Bridge
 
 Forward TCP ports privately over the connections Paseo Desktop already
 has to your hosts. No SSH, VPN, separate tunneling service or public URL

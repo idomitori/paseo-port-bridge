@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Port Bridge">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.85" y2="1">
+      <stop stop-color="#193d61"/>
+      <stop offset="1" stop-color="#08182f"/>
+    </linearGradient>
+    <linearGradient id="link" gradientUnits="userSpaceOnUse" x1="23" x2="105">
+      <stop stop-color="#47e6bb"/>
+      <stop offset="1" stop-color="#55caff"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="126" height="126" rx="30" fill="url(#tile)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M39 92V35Q64 72 89 35V92" stroke="#f2faff" stroke-width="9"/>
+    <path d="M19 54Q31 51 39 35M89 35Q97 51 109 54" stroke="#f2faff" stroke-width="8"/>
+    <path d="M23 74H105" stroke="#102844" stroke-width="17"/>
+    <path d="M23 74H105" stroke="url(#link)" stroke-width="9"/>
+  </g>
+  <g fill="#102844" stroke-width="7">
+    <circle cx="23" cy="74" r="9" stroke="#47e6bb"/>
+    <circle cx="105" cy="74" r="9" stroke="#55caff"/>
+  </g>
+</svg>
