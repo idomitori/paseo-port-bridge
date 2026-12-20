@@ -35,8 +35,9 @@ listeners or browsers; they have been tested with simulated devices.
 ## Controls and trust
 
 - **Auto** reconnects a saved forward when its hosts return. **Stop**
-  disables Auto without deleting the row. **More** changes the destination
-  port or transfer window. Optional diagnostics transfer about 60 or 320 MiB.
+  disables Auto without deleting the row. Use **More** to change the destination
+  port. **Transfer settings** lets you tune the send window. Optional diagnostics
+  transfer about 60 or 320 MiB.
 - The destination stores host IDs, ports and preferences in its user's
   home directory. Host status checks read Paseo configuration. The UI
   uses host names, versions, local TCP listener lists and traffic counters.

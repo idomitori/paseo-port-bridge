@@ -1,4 +1,5 @@
 import { openExternalUrl, useHosts, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { RoutePanel, Row } from "./panel";
@@ -18,6 +19,48 @@ function explain(message: string, port: number) {
   if (/EADDRINUSE/i.test(message)) return "Port " + port + " is in use on the destination host. Choose another port.";
   if (/another session/i.test(message)) return "Another Paseo window is already using this port.";
   return message;
+}
+
+function TransferSettings({ theme, row, c, context, mobile }: {
+  theme: PluginScreenProps["theme"]; row: Row; c: RoutePanel; context: string; mobile: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const { colors } = theme;
+  const muted = { color: colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
+  const current = row.route.window ?? "auto";
+  const label = current === "auto" ? "Transfer settings" : "Transfer settings · " + current + " blocks";
+  const disabled = c.saving || !c.hosts.has(row.route.destination) || !!row.tunnel?.busy;
+  return <View style={{ gap: 8 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label + " · " + context}
+      aria-expanded={open} onPress={() => setOpen(value => !value)}
+      style={({pressed}) => ({ flexDirection: "row", alignItems: "center", alignSelf: "flex-start",
+        minHeight: mobile ? 44 : 32, gap: 5, opacity: pressed ? 0.7 : 1 })}>
+      <Text style={{ ...muted, flexShrink: 1 }}>{label}</Text>
+      <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color={muted.color} />
+    </Pressable>
+    {open && <>
+      <Text style={muted}>Send window (blocks)</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={"Send window (blocks) · " + context}
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {(["auto", 8, 16, 32, 64, 128, MAX_WINDOW] as const).map(mode => {
+          const selected = current === mode;
+          return <Pressable key={mode} accessibilityRole="radio" aria-checked={selected}
+            disabled={selected || disabled} onPress={() => void c.setWindow(row, mode)}
+            style={{ borderRadius: 7, minHeight: mobile ? 44 : 32, minWidth: mobile ? 44 : 32,
+              paddingHorizontal: 10, justifyContent: "center", alignItems: "center",
+              backgroundColor: selected ? colors.accent : colors.surface2 }}>
+            <Text style={{ ...muted, color: selected ? colors.accentForeground : colors.foreground }}>
+              {mode === "auto" ? "Auto" : mode}
+            </Text>
+          </Pressable>;
+        })}
+      </View>
+      <Text style={muted}>How many blocks each connection can send before waiting for confirmation, in each direction.
+        {" "}Each block is up to 64 KiB. {current === "auto" ?
+          "Auto adjusts between 8 and " + AUTO_MAX + " blocks." :
+          "Up to " + volume(current * 65536) + " at once. Larger windows can increase latency."}</Text>
+    </>}
+  </View>;
 }
 
 export function Ports({ theme, layout, host, connections: c, mobile, hostError, getSourceId, getPackage }: Props) {
@@ -139,24 +182,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         <Text selectable style={muted}>{name(route.source)} · {route.source}{"\n"}{name(route.destination)} · {route.destination}</Text>
         <PortMapping c={c} row={row} name={name(route.destination)} compact={compact} theme={theme}
           onSaved={() => { setExpanded(""); setConfirm(""); }} />
-        <Text style={{ ...text, fontWeight: "600" }}>Transfer window</Text>
-        <View accessibilityRole="radiogroup" accessibilityLabel={"Transfer window · " + context} style={{ ...line, flexWrap: "wrap" }}>
-          {(["auto", 8, 16, 32, 64, 128, MAX_WINDOW] as const).map(mode => {
-            const selected = (route.window ?? "auto") === mode;
-            return <Pressable key={mode} accessibilityRole="radio" aria-checked={selected}
-              disabled={selected || c.saving || !dest || !!t?.busy}
-              onPress={() => void c.setWindow(row, mode)}
-              style={{ borderRadius: 7, paddingVertical: mobile ? 13 : 8, paddingHorizontal: 12,
-                backgroundColor: selected ? colors.accent : colors.surface2 }}>
-              <Text style={{ ...text, color: selected ? colors.accentForeground : colors.foreground }}>
-                {mode === "auto" ? "Auto" : mode}
-              </Text>
-            </Pressable>;
-          })}
-        </View>
-        <Text style={muted}>{typeof route.window === "number" ?
-          "Fixed: up to " + volume(route.window * 65536) + " per stream in each direction. Larger windows can increase latency." :
-          "Auto adjusts between 8 and " + AUTO_MAX + " blocks per stream as load and latency change."}</Text>
+        <TransferSettings theme={theme} row={row} c={c} context={context} mobile={!!mobile} />
         {metrics && active && <>
           <Text style={text}>ACK ↓ {metrics.download.ackMs} ms · ↑ {metrics.upload.ackMs} ms</Text>
           {!!metrics.download.rates[0]?.loadedMs && <Text style={muted}>Values in parentheses: median small-message ACK under load (ms).</Text>}

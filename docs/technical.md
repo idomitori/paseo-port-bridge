@@ -26,9 +26,14 @@ transfers ordered blocks of up to 64 KiB and closes idle connections after
 
 ## Transfer window
 
-**More → Transfer window** applies per forward to both directions without
-restarting the tunnel. It is separate from auto-connect. Existing rows default
-to Auto. Each stream starts at 16 blocks. When the stream fills its window,
+Open **More → Transfer settings** to adjust the **Send window (blocks)**.
+This limits how many blocks can be awaiting confirmation per connection in
+each direction. It does not change packet size or the operating system's
+TCP window. A block holds up to 64 KiB, so a window of 16 allows up to
+1 MiB per direction. Changes apply without restarting the tunnel.
+
+Leave this on **Auto** unless you are tuning a specific forward. This is
+independent of auto-connect. Auto starts at 16 blocks. When the stream fills its window,
 stable median ACKs allow doubling up to 128; a sustained delay increase halves
 the window (floor 8) and pauses growth for two rounds. Fixed choices range
 from 8 to 256 blocks. The sender shares 1024 outbound slots across live TCP

@@ -55,8 +55,9 @@ Desktop also retries a missed host availability update with the latest
 host list, without repeating user commands.
 Turning **Auto** off leaves the current tunnel up. **Stop** closes only that row
 and disables Auto. **More → Delete** removes it after confirmation.
-**More** shows the destination address, traffic counters when available,
-and transfer settings. Closing the screen does not stop forwarding. Reconnect does not restore
+**More** shows the destination address and traffic counters when available.
+Expand **Transfer settings** only if you need to tune the [send window](technical.md#transfer-window).
+Closing the screen does not stop forwarding. Reconnecting does not restore
 in-flight TCP transfers.
 
 ## Change a destination port
