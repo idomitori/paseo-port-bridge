@@ -24,6 +24,13 @@ export function parseListeners(raw: string, platform: string) {
   return [...found].filter(validPort).sort((a,b) => a - b);
 }
 
+// Recheck on the destination before saving a new Auto route, even for
+// commands not issued from the editor. Discovery is advisory if unavailable.
+export async function checkDestination(port: number) {
+  const ports: number[] = await listeners().catch(() => []);
+  if (ports.includes(port)) throw Error("Port " + port + " is in use on the destination. Choose another mapped port.");
+}
+
 export async function listeners() {
   if (process.platform === "linux") return parseListeners(await readFile("/proc/net/tcp", "utf8"), "linux");
   if (process.platform === "darwin") {

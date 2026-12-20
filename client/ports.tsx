@@ -25,7 +25,6 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const [adding, setAdding] = useState(false);
   const [expanded, setExpanded] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [openHere, setOpenHere] = useState("");
   const viewport = useRef<ScrollView>(null);
   const [width, setWidth] = useState(0);
   const hosts = useHosts();
@@ -111,25 +110,19 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
             checked={route.auto} disabled={!dest || c.saving} height={mobile ? 44 : 32}
             caption={compact ? "Auto" : undefined} toggle={() => void c.change(row, "auto")} />
           <View style={{ ...line, marginLeft: "auto", gap: 3, flexWrap: "wrap" }}>
-            {active && !mobile && openHere !== id && button("Open here ↗", () => setOpenHere(id), "quiet")}
+            {active && !mobile && button("Open here ↗", () => {
+              void openExternalUrl("http://" + address + "/").catch(() => {
+                c.error = "Open " + address + " on the destination host.";
+              });
+            }, "quiet")}
             {(online || active) && (running || retry ? button("Stop", () => void c.change(row, "stop"))
               : button("Start", () => void c.change(row, "start"), "primary"))}
             {button(show ? "Less" : "More", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet")}
           </View>
         </View>
       </View>
-      {active && (show || !!mobile || openHere === id) && <View style={{ ...line, flexWrap: "wrap", gap: 10 }}>
+      {active && (show || !!mobile) && <View style={{ ...line, flexWrap: "wrap", gap: 10 }}>
         <Text selectable style={muted}>{address} on {name(route.destination)}</Text>
-        {!mobile && openHere === id && <>
-          <Text style={muted}>Is this device {name(route.destination)}?</Text>
-          {button("Cancel", () => setOpenHere(""), "quiet")}
-          {button("Yes, open HTTP", () => {
-            setOpenHere("");
-            void openExternalUrl("http://" + address + "/").catch(() => {
-              c.error = "Open " + address + " on the destination host.";
-            });
-          })}
-        </>}
         {show && stats && <Text style={muted}>TCP: {stats.count}    ↓ {volume(stats.down)}    ↑ {volume(stats.up)}</Text>}
       </View>}
       {!!failure && <Text selectable style={{ ...muted, color: colors.statusWarning }}>

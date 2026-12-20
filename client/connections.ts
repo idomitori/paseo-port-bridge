@@ -6,6 +6,11 @@ import { RoutePanel, type Row } from "./panel.ts";
 export type { Row } from "./panel";
 type Factory = (destination: Host, source: Host, route: Route) => Tunnel;
 
+export const stableMs = 30_000;
+export function retryDelay(failures: number) {
+  return Math.min(30_000, 2_000 * (failures + 1) ** 2);
+}
+
 // Owned by one control subscription, including across shared-registry reloads.
 // Only presence is replayable. At most one RPC and one latest snapshot.
 export function presenceSender(send: (ids: string[]) => Promise<boolean>) {
@@ -24,7 +29,7 @@ export function presenceSender(send: (ids: string[]) => Promise<boolean>) {
     } catch {
       if (!disposed && !latest) {
         latest = ids;
-        const ms = Math.min(30000, 2000 * 2 ** failures++);
+        const ms = retryDelay(failures++);
         timer = setTimeout(() => { timer = undefined; void flush(); }, ms);
       }
       return false;
@@ -83,8 +88,16 @@ export class Connections extends RoutePanel {
     host.active = state.active;
     for (const row of this.rows.values()) {
       const r = row.route;
-      if (r.destination === host.id && (state.halt === r.mapped || !state.owned.includes(r.mapped)))
-        this.release(row);
+      if (r.destination !== host.id) continue;
+      if (!state.owned.includes(r.mapped)) this.release(row);
+      else if (state.halt === r.mapped) {
+        // A listener failure also sends halt. Unlike a user Stop it keeps Auto.
+        if (state.rules.some(rule => rule.mapped === r.mapped && rule.auto))
+          row.tunnel?.stop("Destination listener closed.");
+        else this.release(row);
+      } else if (row.tunnel && !row.tunnel.stopped && state.active.includes(r.mapped)) {
+        row.listeningSince ??= Date.now();
+      }
     }
     this.preference(host, state.rules);
   }
@@ -102,7 +115,7 @@ export class Connections extends RoutePanel {
         this.release(row);
         this.rows.delete(id);
       } else {
-        if (!next.auto) this.cancel(row);
+        if (!next.auto) { this.cancel(row); row.attempts = 0; }
         const changed = (row.route.window ?? "auto") !== (next.window ?? "auto");
         row.route = next;
         if (changed && row.tunnel && !row.tunnel.stopped) {
@@ -138,19 +151,24 @@ export class Connections extends RoutePanel {
     const destination = this.hosts.get(route.destination);
     const source = this.hosts.get(route.source);
     if (!destination?.owned.includes(route.mapped) || !source || this.rows.get(slot(route)) !== row) return;
-    if (row.tunnel && !row.tunnel.stopped) return;
+    if (row.retryAt || (row.tunnel && !row.tunnel.stopped)) return;
     const problem = conflict(route, [...this.rows.values()].filter(r => r !== row).map(r => r.route));
     if (problem) { this.error = problem; return; }
     this.cancel(row);
     const t = this.create(destination, source, route);
     row.tunnel = t;
+    row.listeningSince = undefined;
     t.onStop = () => {
       if (row.tunnel !== t || !row.route.auto) return;
-      const ms = Math.min(30000, 2000 * 2 ** row.attempts++);
+      // Subscription readiness can precede a failed bind. Only a stable,
+      // destination-confirmed listener earns a fresh retry sequence.
+      if (row.listeningSince !== undefined && Date.now() - row.listeningSince >= stableMs)
+        row.attempts = 0;
+      const ms = retryDelay(row.attempts++);
       row.retryAt = Date.now() + ms;
       row.timer = setTimeout(() => { row.retryAt = 0; this.restore(); }, ms);
     };
-    row.starting = t.start().then(() => { if (row.tunnel === t && t.active) row.attempts = 0; });
+    row.starting = t.start();
   }
   async execute(a: Action) {
     const dest = this.hosts.get(a.destination);

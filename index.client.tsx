@@ -3,14 +3,14 @@ import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Platform } from "react-native";
 import { hostApi, type Host } from "./client/tunnel";
 import { sessionKey } from "./client/web";
-import { Connections } from "./client/connections";
+import { Connections, retryDelay, stableMs } from "./client/connections";
 import { Ports } from "./client/ports";
 import { MobileScreen } from "./client/mobile-screen";
 import { control, getDistribution } from "./shared/contracts";
 
 // Bump for incompatible in-memory contracts. A reloaded host supplies its
 // own tunnel factory so an older sibling cannot pin the old transport code.
-const scope = globalThis as typeof globalThis & { __portBridgeV3?: Connections };
+const scope = globalThis as typeof globalThis & { __portBridgeV4?: Connections };
 
 export default function contribute(client: PluginClientContext) {
   function register(Component: (props: PluginScreenProps) => React.ReactElement) {
@@ -25,10 +25,11 @@ export default function contribute(client: PluginClientContext) {
     register(props => <MobileScreen key={props.host.id} {...props} client={client} />);
     return () => {};
   }
-  const registry = scope.__portBridgeV3 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
+  const registry = scope.__portBridgeV4 ??= new Connections((l, r, rule) => l.createTunnel(l, r, rule));
   let self: Host | undefined;
   let error = "";
   let disposed = false;
+  let failures = 0;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let sub: ReturnType<typeof client.subscribe> | undefined;
   function unregister() {
@@ -38,12 +39,14 @@ export default function contribute(client: PluginClientContext) {
   }
   function watch() {
     let closed = false;
+    let connectedAt: number | undefined;
     function lost(reason: unknown) {
       if (disposed || closed) return;
       closed = true;
       unregister();
       error = String(reason ?? "Host disconnected");
-      reconnect = setTimeout(watch, 5000);
+      if (connectedAt !== undefined && Date.now() - connectedAt >= stableMs) failures = 0;
+      reconnect = setTimeout(watch, retryDelay(failures++));
     }
     try {
       const token = Array.from(sessionKey(), n => n.toString(16).padStart(2, "0")).join("");
@@ -53,6 +56,7 @@ export default function contribute(client: PluginClientContext) {
           unregister();
           self = hostApi(client, event, token);
           registry.add(self);
+          connectedAt = Date.now();
           error = "";
         } else if (self && event.type === "state") registry.update(self, event);
         else if (self && event.type === "job") void registry.job(self, event);
@@ -72,6 +76,6 @@ export default function contribute(client: PluginClientContext) {
     clearTimeout(reconnect);
     unregister();
     sub?.();
-    if (!registry.hosts.size && scope.__portBridgeV3 === registry) delete scope.__portBridgeV3;
+    if (!registry.hosts.size && scope.__portBridgeV4 === registry) delete scope.__portBridgeV4;
   };
 }

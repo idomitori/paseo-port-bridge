@@ -1,9 +1,9 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { Modal } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { watchPicker } from "./web";
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import type { RoutePanel } from "./panel";
+import type { PanelHost, RoutePanel } from "./panel";
 import type { Entry } from "./inventory";
 import { conflict, portNumber, slot } from "../shared/routes";
 
@@ -36,6 +36,36 @@ type Props = {
   close(): void; name(id: string): string;
 };
 type Side = "source" | "destination";
+
+// Never probe by connecting or binding. Read only the destination's own
+// listener table, and ignore results for a previous host or mapping.
+function useDestinationPort(host: PanelHost | undefined, port: number) {
+  const [revision, recheck] = useState(0);
+  const [result, setResult] = useState<{
+    host: PanelHost; port: number; revision: number; status: "busy" | "clear" | "unknown";
+  }>();
+  useEffect(() => {
+    setResult(undefined);
+    if (!host || !port) return;
+    let live = true;
+    const finish = (status: "busy" | "clear" | "unknown") => {
+      if (!live) return;
+      live = false;
+      clearTimeout(limit);
+      setResult({ host, port, revision, status });
+    };
+    const limit = setTimeout(() => finish("unknown"), 5000);
+    const debounce = setTimeout(() => {
+      void host.discover().then(ports => finish(ports.includes(port) ? "busy" : "clear"),
+        () => finish("unknown"));
+    }, 300);
+    return () => { live = false; clearTimeout(debounce); clearTimeout(limit); };
+  }, [host, port, revision]);
+  const status = !host || !port ? "idle" :
+    result && result.host === host && result.port === port && result.revision === revision ?
+      result.status : "checking";
+  return { status, refresh: () => recheck(n => n + 1) };
+}
 
 export function Editor({ c, entries, manage, theme, compact, inline, name, close, viewport }: Props) {
   const hosts = entries.filter(h => h.ready);
@@ -82,10 +112,15 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
     mapped: portNumber(mapped.trim() || port), auto };
   const routes = [...c.rows.values()].map(r => r.route);
   const invalid = (port && !route.port) || (mapped.trim() && !route.mapped);
-  const problem = invalid ? "Enter a whole number between 1 and 65535." :
+  const validation = invalid ? "Enter a whole number between 1 and 65535." :
     !from && source ? "The source host is offline." : !to && destination ? "The destination host is offline." :
     from && to && route.port ? conflict(route, routes) : "";
-  const ready = !!from && !!to && !!route.port && !problem && !c.saving;
+  const check = useDestinationPort(to, from && route.port && !validation ? route.mapped : 0);
+  const busy = check.status === "busy";
+  const checking = check.status === "checking";
+  const problem = validation || (busy ?
+    "Port " + route.mapped + " is in use on " + name(destination) + ". Choose another port in Map to port." : "");
+  const ready = !!from && !!to && !!route.port && !problem && !checking && !c.saving;
   const found = discovery?.host === source ? discovery : undefined;
   const ports = (found?.ports ?? []).filter(n => n !== route.port &&
     !routes.some(r => slot(r) === source + ":" + n));
@@ -189,13 +224,14 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
             }} style={{ ...box, ...row, borderColor: expanded || first ? color.accent : color.border }}>
             <Text numberOfLines={1} style={{ ...text, flex: 1, color: id ? color.foreground :
               first ? color.accent : color.foregroundMuted }}>{id ? name(id) : out ? "Select destination" : "Choose source host"}</Text>
-            <Text style={small}>{expanded ? "⌃" : "⌄"}</Text>
+            <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={16} color={expanded ? color.accent : small.color} />
           </Pressable>
           {expanded && picker(side, false)}
         </View>
         <View style={{ width: compact ? compactPortWidth : portWidth, gap: 4 }}>
           <Text style={small}>{portLabel}</Text>
-          <View ref={showPorts ? trigger : undefined} style={{ ...row, ...box, gap: 0, paddingHorizontal: 0 }}>
+          <View ref={showPorts ? trigger : undefined} style={{ ...row, ...box, gap: 0, paddingHorizontal: 0,
+            borderColor: out && busy ? color.statusDanger : color.border }}>
             <TextInput style={{ ...text, flex: 1, minWidth: 0, minHeight: height - 2, paddingVertical: 0, paddingHorizontal: 7 }}
               accessibilityLabel={portLabel} keyboardType="numeric" editable={!c.saving}
               placeholder={out ? (route.port ? String(route.port) : "Same") : "e.g. 80"}
@@ -212,7 +248,7 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
               accessibilityState={{ expanded: showPorts }} disabled={c.saving}
               style={{ alignItems: "center", justifyContent: "center", width: compact ? 36 : 28, minHeight: height - 2 }}
               onPress={() => setChoose(showPorts ? null : "ports")}>
-              <Text style={small}>{showPorts ? "⌃" : "⌄"}</Text>
+              <Icon name={showPorts ? "ChevronUp" : "ChevronDown"} size={16} color={showPorts ? color.accent : small.color} />
             </Pressable>}
           </View>
         </View>
@@ -230,9 +266,9 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
         </Pressable>
         <Pressable accessibilityRole="button" disabled={!ready} accessibilityState={{ disabled: !ready }}
           onPress={async () => { if (ready && await c.addRoute(route)) close(); }}
-          style={{ paddingHorizontal: 13, minHeight: height, justifyContent: "center",
+          style={{ paddingHorizontal: 13, minWidth: 112, alignItems: "center", minHeight: height, justifyContent: "center",
             backgroundColor: color.accent, borderRadius: 6, opacity: ready ? 1 : 0.45 }}>
-          <Text style={{ ...text, color: color.accentForeground, fontWeight: "600" }}>Forward port</Text>
+          <Text style={{ ...text, color: color.accentForeground, fontWeight: "600" }}>{checking ? "Checking…" : "Forward port"}</Text>
         </Pressable>
       </View>
     </View>;
@@ -244,7 +280,15 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
       {endpoint("destination")}
       {inline && actions}
     </View>
-    {!!problem && <Text accessibilityLiveRegion="polite" style={{ ...small, color: color.statusWarning }}>{problem}</Text>}
+    {(!!problem || check.status === "unknown") && <View style={row}>
+      <Text accessibilityLiveRegion="polite" style={{ ...small, flex: 1, color: busy ? color.statusDanger : color.statusWarning }}>
+        {problem || "Could not check the destination port. You can still try forwarding."}
+      </Text>
+      {(busy || check.status === "unknown") && <Pressable accessibilityRole="button" onPress={check.refresh}
+        disabled={c.saving} style={{ minHeight: compact ? 44 : 28, justifyContent: "center" }}>
+        <Text style={{ ...small, color: color.accent }}>Recheck</Text>
+      </Pressable>}
+    </View>}
     {!inline && actions}
   </View>;
 }

@@ -58,6 +58,24 @@ async function setup({ fail = false } = {}) {
   return { hub, saved, sockets, started, desktop };
 }
 
+test("reject occupied mapped port before saving; do not reject the forward's own listener", async () => {
+  const { hub, desktop, started, saved } = await setup();
+  desktop("A");
+  let checks = 0;
+  const occupied = async port => {
+    checks++;
+    assert.equal(port, forward.mapped);
+    throw Error("Port in use");
+  };
+  await assert.rejects(hub.command(forward, saved, signal, occupied), /in use/);
+  assert.deepEqual(saved.rules, []);
+  assert.deepEqual(started, []);
+  await hub.command(forward, saved, signal, async () => {});
+  await hub.command(forward, saved, signal, occupied);
+  assert.equal(checks, 1);
+  assert.deepEqual(started, ["A"]);
+});
+
 test("two windows: one owner, real state on both, retries are idempotent and owner hands off", async () => {
   const { hub, desktop, started, sockets, saved } = await setup();
   const a = desktop("A"), b = desktop("B");

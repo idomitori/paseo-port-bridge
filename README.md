@@ -121,11 +121,16 @@ Selecting a suggestion fills the field and closes the list. You can type any
 valid port directly. The picker omits the current port and forwarded listeners.
 It reads IPv4 loopback/wildcard listening ports on demand
 from /proc/net/tcp on Linux, netstat on Windows or lsof on macOS. The list is advisory.
-Manual entry works if discovery fails, a Docker binding is missing, or a
-service has not started yet. A connected row means the tunnel is listening,
+Manual source entry works if discovery fails, a Docker binding is missing,
+or a service has not started yet. The editor checks the effective destination
+port (including **Map to port**) before enabling **Forward port**. If it is
+occupied, change the mapping or free the port and select **Recheck**.
+The destination repeats the check before saving a new rule. Discovery does
+not reserve a port: the actual listener bind is authoritative. If the check
+is unavailable you can still try forwarding. A connected row means the tunnel is listening,
 not that the application is healthy. **Open here** opens HTTP on the
-computer running Desktop. Confirm only when this computer is the destination;
-otherwise use the displayed address on the named destination.
+computer running Desktop in one click. Use it only when this computer is the
+destination; otherwise use the displayed address on the named destination.
 
 Each destination owns up to 32 rows, stored as server IDs, port numbers and
 auto flags and optional window sizes in `~/.relay-ports-<serverId>.json` in its user's home directory.
@@ -134,7 +139,9 @@ is not rewritten until a change is saved. The same source can feed multiple
 ports. Destination port collisions and routing through another configured
 forward are rejected. Only TCP over 127.0.0.1, not UDP or IPv6.
 
-**Auto** restores a row after startup/disconnect with a 2–30 s backoff.
+**Auto** retries failed forwards after 2, 8, 18 and then 30 seconds per
+attempt. A confirmed listener must stay up for 30 seconds to reset the
+backoff. Starting a subscription alone does not reset it.
 Desktop also retries a missed host availability update with the latest
 host list, without repeating user commands.
 Disabling it leaves the current tunnel up. **Stop** closes only that row

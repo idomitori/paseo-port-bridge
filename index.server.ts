@@ -1,7 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
 import { preference } from "./server/preference";
-import { listeners } from "./server/listeners";
+import { checkDestination, listeners } from "./server/listeners";
 import { VERSION } from "./shared/distribution";
 import { distribution } from "./server/distribution";
 import { registerAgents } from "./server/agents";
@@ -51,7 +51,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(command, async (input, { paseo }) => {
     const { self } = await paseo.hosts.list();
     if (input.destination !== self.serverId) throw Error("Wrong destination.");
-    return hub.command(input, preference(self.serverId), lifetime.signal);
+    return hub.command(input, preference(self.serverId), lifetime.signal, checkDestination);
   });
   server.handle(control, async ({ client }, { paseo, push, signal }) => {
     const { self } = await paseo.hosts.list();

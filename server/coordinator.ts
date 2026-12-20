@@ -116,7 +116,7 @@ export class Coordinator {
         .catch(() => finish(undefined, "Unable to deliver command."));
     });
   }
-  async command(a: Action, store: Store, signal: AbortSignal) {
+  async command(a: Action, store: Store, signal: AbortSignal, checkNewPort?: (port: number) => Promise<void>) {
     if (this.busy) throw Error("Another command is in progress. Refresh and retry.");
     this.busy = true;
     try {
@@ -124,6 +124,7 @@ export class Coordinator {
       const next = editRules(this.rules, a);
       const start = a.op === "forward" || a.op === "start";
       if (start && !this.select([a.source])) throw Error("Source host unavailable.");
+      if (next.length > this.rules.length && checkNewPort) await checkNewPort(a.mapped);
       const current = await store.read();
       if (JSON.stringify(this.rules) !== JSON.stringify(current))
         throw Error("Settings changed on disk. Reload Port Bridge.");

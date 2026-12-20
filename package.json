@@ -1,6 +1,6 @@
 {
   "name": "paseo-port-bridge",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Private TCP port forwarding between Paseo hosts.",
   "private": true,
   "type": "module",

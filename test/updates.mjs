@@ -29,6 +29,8 @@ test("only older stable releases or unknown legacy versions offer a check", () =
     assert.equal(canUpdate({...h,version},"srv_other"),false);
   assert.equal(canUpdate(h,target),false);
   assert.equal(canUpdate({...h,ready:false},"srv_other"),false);
+  assert.equal(canUpdate({...h,ready:false,status:"Installed · not ready"},"srv_other"),true);
+  assert.equal(canUpdate({...h,ready:false,status:"Offline"},"srv_other"),false);
   assert.equal(json("package.json").version,VERSION);
   assert.equal(json("paseo-plugin.json").requirements.paseo,">="+minimum);
 });

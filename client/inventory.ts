@@ -8,7 +8,10 @@ export type Entry = { id: string; label: string; platform?: string; version?: st
   status: Check | "Ready" | "Offline" | "Connecting" | "Checking…" };
 
 export function canUpdate(h: Entry, sourceId: string) {
-  if (!h.ready || h.id === sourceId) return false;
+  if (h.id === sourceId) return false;
+  // A previous Desktop registry cannot join this build. Allow only the
+  // read-only version check; setup still verifies a running directory.
+  if (!h.ready) return h.status === "Installed · not ready" && !h.version;
   if (!h.version) return true; // Pre-0.5: verify with a read-only check.
   try { return compareVersions(VERSION, h.version) > 0; }
   catch { return false; }

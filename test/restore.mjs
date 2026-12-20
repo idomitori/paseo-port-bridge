@@ -4,7 +4,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { preference } from "../server/preference.ts";
-import { parseListeners } from "../server/listeners.ts";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { checkDestination, parseListeners } from "../server/listeners.ts";
 import { editRules } from "../shared/actions.ts";
 import { Connections } from "../client/connections.ts";
 import { portNumber, validate } from "../shared/routes.ts";
@@ -40,6 +42,18 @@ test("local IPv4 listeners only; no established or non-loopback-only sockets", (
   ].join("\n"), "linux"), [8080, 18080]);
   assert.deepEqual(parseListeners("TCP 0.0.0.0:80 0.0.0.0:0 LISTENING\r\n" +
     "TCP 127.0.0.1:80 0.0.0.0:0 LISTENING\r\nTCP 127.0.0.1:90 0.0.0.0:0 ESTABLISHED", "win32"), [80]);
+});
+
+test("destination preflight sees a real occupied loopback port and allows it after close",
+  {skip: !["linux","darwin","win32"].includes(process.platform)}, async t => {
+  const listener = createServer();
+  t.after(() => { if (listener.listening) listener.close(); });
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const {port} = listener.address();
+  await assert.rejects(checkDestination(port), new RegExp("Port " + port + " is in use"));
+  await new Promise(resolve => listener.close(resolve));
+  await checkDestination(port);
 });
 
 test("macOS lsof names: numeric IPv4, wildcard, deduplication and invalid ports", () => {
@@ -114,6 +128,40 @@ test("retry backs off, stop cancels pending retry", async t => {
   await c.change(row, "stop");
   t.mock.timers.tick(60000);
   assert.equal(sessions.length, 2);
+});
+
+test("a ready subscription followed by a failed bind backs off until a stable listener", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const { registry: c, local, remote, sessions } = setup();
+  c.add(local); c.add(remote);
+  const row = c.rows.get("srv_win:18080");
+  const notify = (active, halt) => c.update(local, { revision: ++revision, rules: local.rules,
+    active: active ? [18080] : [], owned: [18080], halt });
+  let revision = local.revision;
+  for (const ms of [2000, 8000, 18000, 30000, 30000, 30000]) {
+    const count = sessions.length;
+    await row.starting;
+    if (count === 4) {
+      notify(true);
+      t.mock.timers.tick(1000);
+      notify(false,18080);
+    } else row.tunnel.stop();
+    assert.equal(row.retryAt - Date.now(),ms);
+    notify(false);
+    c.connect(row);
+    t.mock.timers.tick(ms - 1);
+    assert.equal(sessions.length,count);
+    t.mock.timers.tick(1);
+    assert.equal(sessions.length,count + 1);
+  }
+  notify(true);
+  t.mock.timers.tick(30000);
+  notify(false);
+  row.tunnel.stop();
+  assert.equal(row.retryAt - Date.now(),2000);
+  await c.change(row,"stop");
+  t.mock.timers.tick(60000);
+  assert.equal(sessions.length,7);
 });
 
 test("independent rows, manual unknown port, reverse, remap, duplicate and delete", async () => {
