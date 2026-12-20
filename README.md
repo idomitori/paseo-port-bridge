@@ -1,17 +1,43 @@
 # Port Bridge
 
-Private loopback TCP forwarding between two connected Paseo hosts. Install
-the same plugin on each participating trusted daemon (Paseo >=0.21.5). Keep
-the host entries connected in one Desktop window. Paseo chooses its active
-transport; this does not force Relay. The plugin does not use SSH or publish
-a URL. The source must be able to reach the service at 127.0.0.1. Any local
-process on the destination can access its forwarded ports.
+Forward TCP ports privately over the connections Paseo Desktop already
+has to your hosts. No SSH, VPN, separate tunneling service or public URL
+is needed.
+
+Suppose a web app listens on `127.0.0.1:5173` on your Linux server.
+With Port Bridge, you can open `http://127.0.0.1:3000/` on your Windows
+workstation without changing how the app listens. This works for other
+TCP services too.
+
+```text
+Workstation                 Paseo Desktop                  Dev server
+127.0.0.1:3000  <-------->  existing connections  <------>  127.0.0.1:5173
+(destination)               direct or via Relay             (source)
+```
+
+Install the same version of Port Bridge on both trusted hosts (Paseo
+0.21.5 or later) and connect them in one Desktop window. Paseo chooses
+the transport. Port Bridge does not open a separate connection between
+the hosts. Any local process on the destination can use the forwarded
+port, so keep service authentication enabled.
+
+## Install from GitHub
+
+**0.6.1 · Public beta.** Paseo plugins run without a sandbox. Review the
+source first. With plugins enabled, run these commands on each host:
+
+```sh
+paseo plugin add git:idomitori/paseo-port-bridge --ref v0.6.1
+paseo plugin ls port-bridge
+```
+
+Use Paseo to update Git installations. For development or to copy the
+plugin to another host from the **Hosts** panel, use a
+[local directory installation](#local-installation) instead.
 
 ## First forward: Linux to Windows
 
-Suppose a development server is running at `127.0.0.1:5173` on **Dev server**
-and you want to open it on **Workstation**. Start with the same version
-of Port Bridge on both hosts (see [Local installation](#local-installation)).
+![Map port 5173 on Dev server to port 3000 on Workstation](assets/desktop.png)
 
 1. Connect the two hosts in one Paseo Desktop window. Open **Port Bridge**
    and check that **Hosts** shows both as **Ready**.
@@ -198,6 +224,13 @@ Use matching plugin versions on both hosts.
 
 ## Mobile controller (iOS and Android)
 
+<details>
+<summary>Preview the mobile controls</summary>
+
+![Edit the destination port from a phone](assets/mobile.png)
+
+</details>
+
 Open Port Bridge on a phone and select a trusted host that is also connected
 in Paseo Desktop. That host relays control requests through a connected Desktop
 window. The phone needs a connection to only that host, not to both endpoints.
@@ -223,6 +256,9 @@ local file URLs and disables scripts and navigation. There is no interactive
 mobile HTTP preview or public URL fallback.
 
 ## Agent tools
+
+Pi support for plugin tools requires Paseo 0.22.0 or later on the agent
+host. Port Bridge has been tested with Pi on Paseo 0.22.1.
 
 In **Port Bridge → Hosts → Agent access**, choose the agent's host in the
 screen header. The setting is per daemon, not per workspace or per agent:

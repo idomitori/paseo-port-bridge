@@ -1,9 +1,12 @@
 # Port Bridge
 
-Use a service on one Paseo host from another host's loopback interface.
-For example, expose a development server on port 5173 of a Linux machine
-as `127.0.0.1:3000` on a Windows workstation. This works with TCP clients,
-not just browsers. Port Bridge does not create a public URL or require SSH.
+Port Bridge forwards TCP ports over the connections Paseo Desktop already
+has to your hosts. You don't need SSH, a VPN or a separate tunneling
+service, and no public URL is created.
+
+For example, you can reach a Linux development server on port 5173 at
+`127.0.0.1:3000` on a Windows workstation. This works with TCP clients,
+not just browsers.
 
 ## How it works
 
@@ -41,7 +44,8 @@ listeners or browsers; they have been tested with simulated devices.
 - Interactive agent tools default to **Read only** for host, route and
   listening-port information. **Off** denies tool calls. **Manage** also
   allows route changes and speed tests across connected hosts. Information
-  returned to an agent can reach its model provider.
+  returned to an agent can reach its model provider. Pi requires Paseo
+  0.22.0 or later on the agent host for plugin tools.
 - Optional setup from a trusted directory installation uses Node.js and
   the Paseo CLI in a temporary terminal on the destination. It copies
   plugin code, not your workspace or saved forwards. Installation, updates

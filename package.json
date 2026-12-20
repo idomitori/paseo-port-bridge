@@ -1,8 +1,12 @@
 {
   "name": "paseo-port-bridge",
   "version": "0.6.1",
-  "description": "Forward private TCP ports between connected hosts through Paseo Desktop without SSH or public URLs.",
+  "description": "Forward TCP ports privately over your existing Paseo connections without SSH, a VPN, or a separate tunneling service.",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/idomitori/paseo-port-bridge.git"
+  },
   "license": "MIT",
   "files": [
     "paseo-plugin.json", "OVERVIEW.md", "index.client.tsx", "index.server.ts",

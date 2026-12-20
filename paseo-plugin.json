@@ -1,6 +1,6 @@
 {
   "id": "port-bridge",
   "name": "Port Bridge",
-  "description": "Forward private TCP ports between connected hosts through Paseo Desktop without SSH or public URLs.",
+  "description": "Forward TCP ports privately over your existing Paseo connections without SSH, a VPN, or a separate tunneling service.",
   "requirements": { "paseo": ">=0.21.5" }
 }
