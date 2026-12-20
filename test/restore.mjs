@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { preference } from "../server/preference.ts";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { checkDestination, parseListeners } from "../server/listeners.ts";
+import { checkDestination, listenerDetails, parseDetails, parseListeners } from "../server/listeners.ts";
 import { editRules } from "../shared/actions.ts";
 import { Connections } from "../client/connections.ts";
 import { portNumber, validate } from "../shared/routes.ts";
@@ -44,6 +44,28 @@ test("local IPv4 listeners only; no established or non-loopback-only sockets", (
     "TCP 127.0.0.1:80 0.0.0.0:0 LISTENING\r\nTCP 127.0.0.1:90 0.0.0.0:0 ESTABLISHED", "win32"), [80]);
 });
 
+test("source details distinguish hidden owners from missing listeners and restrict output to requested ports", () => {
+  const linux = [
+    'LISTEN 0 128 127.0.0.1:42 0.0.0.0:* users:(("node",pid=17,fd=6))',
+    "LISTEN 0 128 0.0.0.0:80 0.0.0.0:* cgroup:/system.slice/example.service",
+    "LISTEN 0 128 0.0.0.0:88 0.0.0.0:*",
+    "LISTEN 0 128 *:89 *:* v6only:1",
+    "LISTEN 0 128 *:90 *:* v6only:0",
+    "LISTEN 0 128 10.1.1.1:91 0.0.0.0:*",
+  ].join("\n");
+  assert.deepEqual(parseDetails([42,80,88,89,91], "linux", linux), [
+    {port:42,listening:true,process:"node"}, {port:80,listening:true,service:"example.service"},
+    {port:88,listening:true}, {port:89,listening:false}, {port:91,listening:false},
+  ]);
+  assert.deepEqual(parseDetails([90], "linux", linux), [{port:90,listening:true}]);
+  const win = "  TCP    127.0.0.1:80    0.0.0.0:0   LISTENING    321\r\n";
+  assert.deepEqual(parseDetails([80],"win32",win,'"node.exe","321","Console","1","8,200 K"'),
+    [{port:80,listening:true,process:"node.exe"}]);
+  assert.deepEqual(parseDetails([80],"win32",win), [{port:80,listening:true}]);
+  assert.deepEqual(parseDetails([80,81],"darwin","p9\ncApp\nn*:80\np10\nn127.0.0.1:81"),
+    [{port:80,listening:true,process:"App"},{port:81,listening:true}]);
+});
+
 test("destination preflight sees a real occupied loopback port and allows it after close",
   {skip: !["linux","darwin","win32"].includes(process.platform)}, async t => {
   const listener = createServer();
@@ -51,9 +73,11 @@ test("destination preflight sees a real occupied loopback port and allows it aft
   listener.listen(0, "127.0.0.1");
   await once(listener, "listening");
   const {port} = listener.address();
+  assert.equal((await listenerDetails([port]))[0].listening,true);
   await assert.rejects(checkDestination(port), new RegExp("Port " + port + " is in use"));
   await new Promise(resolve => listener.close(resolve));
   await checkDestination(port);
+  assert.equal((await listenerDetails([port]))[0].listening,false);
 });
 
 test("macOS lsof names: numeric IPv4, wildcard, deduplication and invalid ports", () => {
@@ -93,6 +117,31 @@ function setup() {
   });
   return { registry, local, remote, sessions };
 }
+
+test("source scans are shared, ignore disconnected hosts and never imply tunnel state", async () => {
+  const {registry:c,local,remote} = setup();
+  local.rules = [rule,{...rule,mapped:18081,auto:false}];
+  let release, count = 0;
+  remote.inspectListeners = async ports => {
+    count++;
+    assert.deepEqual(ports, [18080]);
+    return new Promise(resolve=>{ release=resolve; });
+  };
+  c.add(local); c.add(remote);
+  c.refreshListeners(); c.refreshListeners();
+  assert.equal(count,1);
+  c.remove(remote);
+  release([{port:18080,listening:false}]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok([...c.rows.values()].every(row=>row.listener===undefined));
+  const next = {...remote, inspectListeners:async()=>[{port:18080,listening:true,process:"example"}]};
+  c.add(next); c.refreshListeners();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(c.rows.size,2);
+  assert.ok([...c.rows.values()].every(row=>row.listener.process==="example"));
+  assert.equal(c.active(c.rows.get("srv_win:18081")),false);
+  c.remove(next); c.remove(local);
+});
 
 for (const order of ["windows", "linux"]) test("restore only selected host, first: " + order, async () => {
   const { registry: c, local, remote, sessions } = setup();

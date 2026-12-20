@@ -1,12 +1,12 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { endpoint } from "./server/endpoint";
 import { preference } from "./server/preference";
-import { checkDestination, listeners } from "./server/listeners";
+import { checkDestination, listeners, listenerDetails } from "./server/listeners";
 import { VERSION } from "./shared/distribution";
 import { distribution } from "./server/distribution";
 import { registerAgents } from "./server/agents";
 import { Coordinator } from "./server/coordinator";
-import { getDistribution, control, discover, link, measure, command, presence, reply, report,
+import { getDistribution, control, displaySettings, discover, inspectListeners, link, measure, command, presence, reply, report,
   send, tune, overview, mobileDiscover, mobileCommand } from "./shared/contracts";
 
 export default function contribute(server: PluginServerContext) {
@@ -32,6 +32,7 @@ export default function contribute(server: PluginServerContext) {
     };
   });
   registerAgents(server, hub);
+  server.registerSettings(displaySettings);
   function get(key: string) {
     const entry = sessions.get(key);
     if (!entry) throw Error("Session closed");
@@ -44,6 +45,7 @@ export default function contribute(server: PluginServerContext) {
     return distribution((await paseo.hosts.list()).self.serverId, entry.path, profile);
   });
   server.handle(discover, () => listeners());
+  server.handle(inspectListeners, ({ ports }) => listenerDetails(ports));
   // A phone can reach a Desktop through the selected daemon. Do not join
   // the transport registry here, even when the phone knows both hosts.
   const lifetime = new AbortController();

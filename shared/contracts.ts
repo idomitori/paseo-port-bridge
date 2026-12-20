@@ -13,6 +13,17 @@ export const permissions = defineSettings({
   id: "agent-access", scope: "host", version: 1,
   schema: z.object({ access: z.enum(["off", "read", "manage"]).default("read") }),
 });
+export const displaySettings = defineSettings({
+  id: "display", scope: "host", version: 1,
+  schema: z.object({ manualWindow: z.boolean().default(false) }),
+});
+const listener = z.object({
+  listening: z.boolean(), process: z.string().max(80).optional(), service: z.string().max(80).optional(),
+});
+export const inspectListeners = defineRpc({
+  name: "ports.listeners", input: z.object({ ports: z.array(port).min(1).max(256) }),
+  output: z.array(listener.extend({ port })).max(256),
+});
 export const getDistribution = defineRpc({
   name: "ports.distribution", input: z.object({ profile: z.enum(["runtime", "bundle"]).optional() }),
   output: z.object({ source: host, version: z.string().regex(/^\d+\.\d+\.\d+$/),
@@ -54,7 +65,7 @@ export const overview = defineRpc({
   output: z.object({
     hosts: z.array(z.object({ id: host, label: z.string(), platform: z.string(), version: z.string().optional() })).max(256),
     forwards: z.array(z.object({
-      route: rule.extend({ destination: host }), active: z.boolean(),
+      route: rule.extend({ destination: host }), active: z.boolean(), listener: listener.optional(),
       stats: z.object({ count, up: count, down: count }).optional(),
       retryMs: count.optional(), error: z.string().max(512).optional(), starting: z.boolean().optional(),
     })).max(8192),

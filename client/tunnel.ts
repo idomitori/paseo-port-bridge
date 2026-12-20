@@ -4,9 +4,9 @@ import { presenceSender } from "./connections";
 import { pipe } from "./pipe";
 import { sessionKey } from "./web";
 import type { Route } from "../shared/routes";
-import type { Action, State } from "../shared/actions";
+import type { Action, Listener, State } from "../shared/actions";
 import type { Mode } from "../shared/window";
-import { discover, link, measure, command, presence, reply, report, send, tune } from "../shared/contracts";
+import { discover, inspectListeners, link, measure, command, presence, reply, report, send, tune } from "../shared/contracts";
 import { DATA, FIN, OPEN, RESET } from "../shared/wire";
 
 type Results = Awaited<ReturnType<typeof benchmark>>;
@@ -18,6 +18,7 @@ export type Host = State & {
   createTunnel(local: Host, remote: Host, route: Route): Tunnel;
   command(input: Action): Promise<string>;
   discover(): Promise<number[]>;
+  inspectListeners(ports: number[]): Promise<(Listener & { port: number })[]>;
   configure(key: string, window: Mode): Promise<boolean>;
   sample: Sample;
   write(bytes: Uint8Array): Promise<boolean>;
@@ -37,6 +38,7 @@ export function hostApi(client: PluginClientContext,
     respond: (id, result, error) => client.rpc(reply, { client: token, id, result, error }),
     command: input => client.rpc(command, input),
     discover: () => client.rpc(discover, {}),
+    inspectListeners: ports => client.rpc(inspectListeners, { ports }),
     configure: (key, window) => client.rpc(tune, { key, window }),
     sample: (key, size, width, extended) => client.rpc(measure, { key, size, width, extended }),
     write: bytes => client.rpc(send, bytes),

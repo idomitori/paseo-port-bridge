@@ -58,8 +58,8 @@ export class MobileController extends RoutePanel {
       }
       this.hosts = hosts;
       this.rows.clear();
-      for (const { route, retryMs, ...remote } of snapshot.forwards) {
-        this.rows.set(slot(route), { route, remote, attempts: 0, retryAt: retryMs ? Date.now() + retryMs : 0 });
+      for (const { route, listener, retryMs, ...remote } of snapshot.forwards) {
+        this.rows.set(slot(route), { route, listener, remote, attempts: 0, retryAt: retryMs ? Date.now() + retryMs : 0 });
       }
       this.status = "ready";
     } catch {

@@ -10,9 +10,10 @@ export type Action = {
 };
 export type Query = Action | { op: "list" | "list_hosts"; overview?: boolean } | { op: "discover"; source: string };
 export type Traffic = { count: number; up: number; down: number };
+export type Listener = { listening: boolean; process?: string; service?: string };
 export type Overview = {
   hosts: { id: string; label: string; platform: string; version?: string }[];
-  forwards: { route: Route; active: boolean; stats?: Traffic; retryMs?: number; error?: string; starting?: boolean }[];
+  forwards: { route: Route; active: boolean; listener?: Listener; stats?: Traffic; retryMs?: number; error?: string; starting?: boolean }[];
 };
 export type State = { rules: Rule[]; owned: number[]; active: number[]; revision: number; halt?: number; moved?: { from: number; to: number } };
 export type Job = { type: "job"; id: string; owner: boolean; query: Query; deadline: number };

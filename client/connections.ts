@@ -53,6 +53,7 @@ export function presenceSender(send: (ids: string[]) => Promise<boolean>) {
 // Only Desktop entries join the shared registry and open tunnels.
 export class Connections extends RoutePanel {
   hosts = new Map<string, Host>();
+  private scans = new WeakMap<Host, { key: string; next: number; pending?: Promise<void> }>();
   private seen = new Set<string>();
   private create: Factory;
   constructor(create: Factory) { super(); this.create = create; }
@@ -70,6 +71,7 @@ export class Connections extends RoutePanel {
     this.hosts.delete(host.id);
     this.announce();
     for (const row of this.rows.values()) {
+      if (row.route.source === host.id) row.listener = undefined;
       if ([row.route.source, row.route.destination].includes(host.id)) this.release(row);
     }
   }
@@ -205,12 +207,48 @@ export class Connections extends RoutePanel {
     }
     return dest.command(a);
   }
+  // Pull only while a screen is open or a phone requests a snapshot. Reuse
+  // one scan per source across rows, panels and mobile controllers.
+  refreshListeners() {
+    const sources = new Map<Host, Set<number>>();
+    for (const { route } of this.rows.values()) {
+      const host = this.hosts.get(route.source);
+      if (!host) continue;
+      if (!sources.has(host)) sources.set(host, new Set());
+      sources.get(host)!.add(route.port);
+    }
+    for (const [host, ports] of sources) {
+      const key = [...ports].join(",");
+      const last = this.scans.get(host);
+      if (last?.pending || (last?.key === key && last.next > Date.now())) continue;
+      const scan = { key, next: Date.now() + 10_000, pending: this.scan(host, [...ports]) };
+      this.scans.set(host, scan);
+      void scan.pending.finally(() => this.scans.set(host, { key, next: scan.next }));
+    }
+  }
+  private async scan(host: Host, ports: number[]) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let result: Awaited<ReturnType<Host["inspectListeners"]>> = [];
+    try {
+      result = await Promise.race([
+        host.inspectListeners(ports),
+        new Promise<never>((_, reject) => { timer = setTimeout(reject, 6000); }),
+      ]);
+    } catch { /* Older hosts and unavailable OS tables are not negative results. */ }
+    finally { clearTimeout(timer); }
+    if (this.hosts.get(host.id) !== host) return;
+    for (const row of this.rows.values()) {
+      if (row.route.source === host.id)
+        row.listener = result.find(item => item.port === row.route.port);
+    }
+  }
   private overview(): Overview {
+    this.refreshListeners();
     return {
       hosts: [...this.hosts.values()].map(({ id, label, platform, version }) => ({ id, label, platform, version })),
       forwards: [...this.rows.values()].map(row => {
         const t = row.tunnel;
-        return { route: row.route, active: this.active(row), stats: t?.active ? t.stats() : undefined,
+        return { route: row.route, listener: row.listener, active: this.active(row), stats: t?.active ? t.stats() : undefined,
           retryMs: row.retryAt ? Math.max(0, row.retryAt - Date.now()) : undefined,
           starting: !!t && !t.active && !t.stopped,
           error: t?.stopped && t.status ? t.status.slice(0, 512) : undefined };

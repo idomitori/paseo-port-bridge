@@ -80,9 +80,10 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const ready = entries.filter(h => h.ready).length;
   useEffect(() => {
     if (mobile) return;
-    const timer = setInterval(() => update(n => n + 1), 700);
+    c.refreshListeners();
+    const timer = setInterval(() => { c.refreshListeners(); update(n => n + 1); }, 700);
     return () => clearInterval(timer);
-  }, [mobile]);
+  }, [mobile, c]);
   const rows = [...c.rows.values()];
   const count = rows.filter(r => c.active(r)).length;
   const compact = !!mobile || layout.compact || (width > 0 && width < 880);

@@ -6,7 +6,7 @@ import { editRules } from "../shared/actions.ts";
 const source = "srv_linux", destination = "srv_windows";
 const route = { source, destination, port: 5173, mapped: 8100, auto: true };
 const hosts = [{id: source, label: "Dev", platform: "linux"}, {id: destination, label: "PC", platform: "win32"}];
-const snapshot = () => ({ hosts, forwards: [{route, active:true, stats:{count:2,down:1024,up:9}}] });
+const snapshot = () => ({ hosts, forwards: [{route, active:true, listener:{listening:false}, stats:{count:2,down:1024,up:9}}] });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test("mobile is a controller only: discovery, forward, stop, manual start, configure, delete", async t => {
@@ -72,7 +72,10 @@ test("pause discards stale snapshots, clears state and stops background polling"
   release({hosts:[],forwards:[]});
   await flush();
   assert.equal(phone.rows.size,1);
-  assert.equal(phone.rows.values().next().value.remote.stats.count,2);
+  const row = phone.rows.values().next().value;
+  assert.equal(row.remote.stats.count,2);
+  assert.equal(row.listener.listening,false);
+  assert.ok(phone.active(row));
   t.mock.timers.tick(5000);
   await flush();
   assert.equal(phone.status,"offline");
