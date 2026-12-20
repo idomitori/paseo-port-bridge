@@ -35,7 +35,19 @@ not reserve a port: the actual listener bind is authoritative. If the check
 is unavailable you can still try forwarding.
 
 **Active** means the tunnel is listening, not that the application is healthy.
-**Open here** opens an HTTP URL on the computer running Desktop. Use it only when this computer is the
+The small circle below the row describes the **source** port. A filled
+circle means a listener was found. Port Bridge shows the process name,
+a system service name if available, or **Process unavailable** if the
+owner is hidden. An empty circle means **Not listening**. **Listener
+unknown** means no reliable snapshot is available yet.
+
+While the list is open, Desktop checks configured ports about every ten
+seconds per source using Linux `ss` (with a procfs fallback), Windows
+`netstat` and `tasklist`, or macOS `lsof`. This is a best-effort view
+of local sockets, not a connection test. The UI can receive short process
+or service names, not command lines. Agent tools still list port numbers only.
+
+The globe beside an active destination port opens an HTTP URL on the computer running Desktop. Use it only when this computer is the
 destination; otherwise use the displayed address on the named destination.
 
 ## Saved forwards and auto-connect
@@ -48,22 +60,27 @@ is not rewritten until a change is saved. The same source can feed multiple
 ports. Destination port collisions and routing through another configured
 forward are rejected. Only TCP over 127.0.0.1, not UDP or IPv6.
 
-**Auto** retries failed forwards after 2, 8, 18 and then 30 seconds per
+The **Forward** switch starts or stops a forward. Switching it off also
+disables auto-connect, but keeps the saved row. Switching it back on does
+not change auto-connect.
+
+Select **+** to see details. **Auto-connect** retries failed forwards after 2, 8, 18 and then 30 seconds per
 attempt. A confirmed listener must stay up for 30 seconds to reset the
 backoff. Starting a subscription alone does not reset it.
 Desktop also retries a missed host availability update with the latest
 host list, without repeating user commands.
-Turning **Auto** off leaves the current tunnel up. **Stop** closes only that row
-and disables Auto. **More → Delete** removes it after confirmation.
-**More** shows the destination address and traffic counters when available.
-Expand **Transfer settings** only if you need to tune the [send window](technical.md#transfer-window).
+Turning **Auto-connect** off leaves the current tunnel up. Details also
+show the destination address and traffic counters when available.
+**Delete** removes a forward after confirmation. The manual
+[send window](technical.md#transfer-window) is hidden by default.
 Closing the screen does not stop forwarding. Reconnecting does not restore
 in-flight TCP transfers.
 
 ## Change a destination port
 
-On Desktop or mobile, expand **More**, edit **Destination port** and select
-**Apply**. **Reset** discards your draft. To return to a 1:1 mapping, enter
+On Desktop or mobile, select the port beside the destination host and type
+a new number. Use the check mark or Enter to save; use the cross or Escape
+to cancel. To return to a 1:1 mapping, enter
 the source port. This changes neither the source nor the destination host.
 Auto-connect and the transfer window are preserved. A stopped forward stays
 stopped; a manual listener stays active without enabling Auto.
@@ -120,8 +137,8 @@ mobile HTTP preview or public URL fallback.
 | --- | --- |
 | **Check failed** | Verify the host connection and select **Hosts → Refresh**. This is not evidence that the plugin is missing. |
 | **Installed · not ready** | Check the plugin status and logs on that host. Use matching versions, reload the plugin if needed, and keep both hosts connected in the same Desktop window. |
-| Port in use | Try a different **Map to port** or change **More → Destination port**. A stopped row still reserves its mapping in Port Bridge. |
-| **Active**, but the service does not respond | Test the service on the source's IPv4 loopback address. Check the protocol and the mapped port on the destination. **Open here** uses HTTP on the Desktop computer, not on a remote destination. |
+| Port in use | Try a different **Map to port** or edit the port in the **To** row. A stopped row still reserves its mapping in Port Bridge. |
+| **Active**, but the service does not respond | Test the service on the source's IPv4 loopback address. Check the protocol and the mapped port on the destination. The globe uses HTTP on the Desktop computer, not on a remote destination. |
 | A command timed out | Refresh and check the saved rule and listener before trying again. A lost reply does not undo a change. |
 | Host setup was interrupted | Wait for any active installer to finish. Use [**Hosts → Recovery…**](hosts.md#recover-interrupted-setup) from another trusted host. Do not remove the lock by hand. |
 

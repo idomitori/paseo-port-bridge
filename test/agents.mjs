@@ -1,10 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { agentTools, registerAgents } from "../server/agents.ts";
-import { permissions } from "../shared/contracts.ts";
+import { displaySettings, inspectListeners, permissions } from "../shared/contracts.ts";
 
 const context = { signal: new AbortController().signal,
   paseo:{hosts:{list:async()=>({self:{serverId:"srv_here"}})}} };
+
+test("display preferences stay separate from agent access; listener lookups are bounded", () => {
+  assert.notEqual(displaySettings.id, permissions.id);
+  assert.deepEqual(displaySettings.schema.parse({}), {manualWindow:false});
+  assert.deepEqual(displaySettings.schema.parse({manualWindow:true}), {manualWindow:true});
+  for (const ports of [[],[0],[65536],Array(257).fill(80)])
+    assert.equal(inspectListeners.input.safeParse({ports}).success,false);
+});
 
 test("SDK hook respects provider tool policy, history and background agents", async () => {
   let open;

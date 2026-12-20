@@ -1,18 +1,33 @@
 import type { PluginClientContext, PluginScreenProps, PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import { useSettings } from "@getpaseo/plugin/client";
+import { SidebarRow, SettingsSection, SettingsCard, SettingsSwitch, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { Platform } from "react-native";
 import { hostApi, type Host } from "./client/tunnel";
 import { sessionKey } from "./client/web";
 import { Connections, retryDelay, stableMs } from "./client/connections";
 import { Ports } from "./client/ports";
 import { MobileScreen } from "./client/mobile-screen";
-import { control, getDistribution } from "./shared/contracts";
+import { control, displaySettings, getDistribution } from "./shared/contracts";
 
 // Bump for incompatible in-memory contracts. A reloaded host supplies its
 // own tunnel factory so an older sibling cannot pin the old transport code.
 const scope = globalThis as typeof globalThis & { __portBridgeV6?: Connections };
 
+function DisplaySettings() {
+  const settings = useSettings(displaySettings);
+  return <SettingsSection title="Advanced">
+    <SettingsCard>
+      {settings.status === "ready" ? <SettingsSwitch label="Show transfer settings"
+        hint="Show manual send window controls in forward details on this host. Hiding them keeps existing values."
+        value={settings.values.manualWindow} disabled={settings.saving} error={settings.saveError}
+        onValueChange={manualWindow => void settings.save({ manualWindow }, settings.revision)} />
+        : <SettingsRow label="Show transfer settings" hint={settings.status === "loading" ? "Loading…" : settings.error} />}
+    </SettingsCard>
+  </SettingsSection>;
+}
+
 export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({ id: "display", title: "Display", icon: "SlidersHorizontal", Component: DisplaySettings });
   function register(Component: (props: PluginScreenProps) => React.ReactElement) {
     client.addScreen({ id: "bridge", title: "Port Bridge", Component });
     client.addSidebarHeaderItem({

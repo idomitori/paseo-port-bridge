@@ -5,6 +5,12 @@ export function sessionKey() {
   return globalThis.crypto.getRandomValues(new Uint8Array(16));
 }
 
+// React Native Web does not forward the browser's title prop on Pressable.
+export function setTooltip(node: unknown, title: string) {
+  if (Platform.OS === "web")
+    (node as { setAttribute?(key: string, value: string): void } | null)?.setAttribute?.("title", title);
+}
+
 type PickerEvent = { target: unknown; key?: string; preventDefault(): void; stopPropagation(): void };
 type PickerListener = (event: PickerEvent) => void;
 type WebView = {

@@ -1,13 +1,15 @@
-import { openExternalUrl, useHosts, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, useHosts, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { RoutePanel, Row } from "./panel";
 import type { MobileController } from "./mobile";
-import { actionsWidth, AutoSwitch, Editor, PortMapping, portWidth } from "./editor";
+import { actionsWidth, Toggle, Editor, PortMapping, portWidth } from "./editor";
 import { HostList, hostInfo, useInventory } from "./hosts";
 import type { Package, Profile } from "../shared/distribution";
 import { slot, origin } from "../shared/routes";
+import { setTooltip } from "./web";
+import { displaySettings } from "../shared/contracts";
 import { AUTO_MAX, MAX_WINDOW } from "../shared/window";
 
 type Props = PluginScreenProps & { connections: RoutePanel; mobile?: MobileController; hostError(): string; getSourceId?(): string | undefined; getPackage?(profile?: Profile): Promise<Package> };
@@ -28,7 +30,7 @@ function TransferSettings({ theme, row, c, context, mobile }: {
   const { colors } = theme;
   const muted = { color: colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
   const current = row.route.window ?? "auto";
-  const label = current === "auto" ? "Transfer settings" : "Transfer settings · " + current + " blocks";
+  const label = current === "auto" ? "Transfer settings" : "Transfer settings · " + current + " chunks";
   const disabled = c.saving || !c.hosts.has(row.route.destination) || !!row.tunnel?.busy;
   return <View style={{ gap: 8 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={label + " · " + context}
@@ -39,8 +41,8 @@ function TransferSettings({ theme, row, c, context, mobile }: {
       <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color={muted.color} />
     </Pressable>
     {open && <>
-      <Text style={muted}>Send window (blocks)</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel={"Send window (blocks) · " + context}
+      <Text style={muted}>Send window (chunks)</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={"Send window (chunks) · " + context}
         style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         {(["auto", 8, 16, 32, 64, 128, MAX_WINDOW] as const).map(mode => {
           const selected = current === mode;
@@ -55,9 +57,9 @@ function TransferSettings({ theme, row, c, context, mobile }: {
           </Pressable>;
         })}
       </View>
-      <Text style={muted}>How many blocks each connection can send before waiting for confirmation, in each direction.
-        {" "}Each block is up to 64 KiB. {current === "auto" ?
-          "Auto adjusts between 8 and " + AUTO_MAX + " blocks." :
+      <Text style={muted}>How many chunks each connection can send before waiting for confirmation, in each direction.
+        {" "}Each chunk is up to 64 KiB. {current === "auto" ?
+          "Auto adjusts between 8 and " + AUTO_MAX + " chunks." :
           "Up to " + volume(current * 65536) + " at once. Larger windows can increase latency."}</Text>
     </>}
   </View>;
@@ -71,6 +73,8 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const viewport = useRef<ScrollView>(null);
   const [width, setWidth] = useState(0);
   const hosts = useHosts();
+  const settings = useSettings(displaySettings);
+  const manual = settings.status === "ready" && settings.values.manualWindow;
   // A phone can be paired to only one daemon. Reachability is determined
   // by Desktop's snapshot, not by the set of connections on the phone.
   const { entries, refresh } = useInventory(mobile ? [] : hosts, c);
@@ -112,20 +116,24 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
       </Text>
     </Pressable>;
   }
-  function cells(source: string, port: string, destination: string, mapped: string, header = false) {
+  const actions = 206;
+  function cells(source: string, port: string, destination: string, mapped: React.ReactNode, header = false) {
     const hostStyle = { ...(header ? muted : text), flex: 1 };
-    const numberStyle = { ...(header ? muted : text), width: inline ? portWidth : 63 };
+    const numberStyle = { ...(header ? muted : text), width: inline ? portWidth : 62 };
+    const extra = inline ? actionsWidth - actions : 0;
     return <View style={{ ...line, flex: compact ? undefined : 1, flexDirection: compact ? "column" : "row", alignItems: "stretch" }}>
       <View style={{ ...line, flex: compact ? undefined : 1 }}>
-        {compact && <Text style={{ ...muted, width: 60 }}>From</Text>}
+        {compact && <Text style={{ ...muted, width: 36 }}>From</Text>}
         <Text style={hostStyle} numberOfLines={1} selectable>{source}</Text>
         <Text style={numberStyle} selectable>{port}</Text>
       </View>
       {!compact && <Text style={{ ...muted, width: 18 }}>{header ? "" : "→"}</Text>}
-      <View style={{ ...line, flex: compact ? undefined : 1 }}>
-        {compact && <Text style={{ ...muted, width: 60 }}>To</Text>}
+      <View style={{ ...line, flex: compact ? undefined : 1, flexBasis: compact ? undefined : extra }}>
+        {compact && <Text style={{ ...muted, width: 36 }}>To</Text>}
         <Text style={hostStyle} numberOfLines={1} selectable>{destination}</Text>
-        <Text style={numberStyle} selectable>{mapped}</Text>
+        <View style={{ ...line, width: compact ? undefined : inline ? portWidth + extra : 132, gap: compact ? 0 : 3 }}>
+          {header ? <Text style={muted}>Port</Text> : mapped}
+        </View>
       </View>
     </View>;
   }
@@ -146,31 +154,50 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
     const tone = active ? colors.statusSuccess : running || retry || !online ? colors.statusWarning :
       failure ? colors.statusDanger : colors.foregroundMuted;
     const show = expanded === id;
+    const enabled = !!(running || retry);
+    const listener = row.listener;
+    const description = !c.hosts.has(route.source) ? "Source offline" :
+      !listener ? "Listener unknown" : !listener.listening ? "Not listening" :
+      listener.process || listener.service || "Process unavailable";
+    const title = "Open http://" + address + "/ in this computer’s browser";
     const context = address + " on " + name(route.destination);
     const routeButton = (title: string, action: () => void, kind?: Parameters<typeof button>[2], open?: boolean) =>
       button(title, action, kind, context, open);
-    return <View key={id} style={{ ...border, borderTopWidth: compact && rows[0] === row ? 0 : 1, gap: 8, paddingHorizontal: 12, paddingVertical: compact ? 10 : 7 }}>
-      <View style={{ ...line, flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center" }}>
-        {cells(name(route.source), String(route.port), name(route.destination), String(route.mapped))}
-        <View style={{ ...line, width: compact ? undefined : actionsWidth, flexWrap: "wrap" }}>
-          <View style={{ ...line, width: compact ? undefined : 92, gap: 5 }}>
-            <View style={{ backgroundColor: tone, borderRadius: 5, width: 7, height: 7 }} />
-            <Text style={{ ...muted, color: tone }}>{state}</Text>
+    return <View key={id} style={{ ...border, borderTopWidth: compact && rows[0] === row ? 0 : 1, gap: compact || show ? 8 : 2, paddingHorizontal: 12, paddingVertical: compact ? 10 : 7 }}>
+      <PortMapping c={c} row={row} name={name(route.destination)} compact={compact} theme={theme}
+        globe={active && !mobile && <Pressable accessibilityRole="button" accessibilityLabel={title}
+          ref={node => setTooltip(node, title)}
+          style={({pressed}) => ({ minWidth: 32, minHeight: 32, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}
+          onPress={() => void openExternalUrl("http://" + address + "/").catch(() => {
+            c.error = "Open " + address + " on the destination host.";
+          })}>
+          <Icon name="Globe" size={17} color={colors.accent} />
+        </Pressable>}>
+        {control => <View style={{ ...line, gap: compact ? 2 : 8, flexDirection: compact ? "column" : "row",
+          alignItems: compact ? "stretch" : "center" }}>
+          {cells(name(route.source), String(route.port), name(route.destination), control)}
+          <View style={{ ...line, width: compact ? undefined : actions }}>
+            <Text style={{ ...muted, color: tone, width: 100 }}>{state}</Text>
+            <Toggle theme={theme} label={"Forward " + context}
+              hint={enabled ? "Stop forwarding and disable auto-connect" : "Start forwarding"}
+              checked={enabled} disabled={!dest || (!enabled && !online) || c.saving} height={compact ? 44 : 32}
+              toggle={() => void c.change(row, enabled ? "stop" : "start")} />
+            <Pressable accessibilityRole="button" accessibilityLabel={(show ? "Collapse" : "Expand") + " details · " + context}
+              aria-expanded={show} onPress={() => { setExpanded(show ? "" : id); setConfirm(""); }}
+              style={({pressed}) => ({ marginLeft: "auto", width: compact ? 44 : 32, minHeight: compact ? 44 : 32,
+                alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+              <Icon name={show ? "Minus" : "Plus"} size={18} color={colors.foreground} />
+            </Pressable>
           </View>
-          <AutoSwitch theme={theme} label={"Auto-connect " + address + " on " + name(route.destination)}
-            checked={route.auto} disabled={!dest || c.saving} height={mobile ? 44 : 32}
-            caption={compact ? "Auto" : undefined} toggle={() => void c.change(row, "auto")} />
-          <View style={{ ...line, marginLeft: "auto", gap: 3, flexWrap: "wrap" }}>
-            {active && !mobile && routeButton("Open here ↗", () => {
-              void openExternalUrl("http://" + address + "/").catch(() => {
-                c.error = "Open " + address + " on the destination host.";
-              });
-            }, "quiet")}
-            {(online || active) && (running || retry ? routeButton("Stop", () => void c.change(row, "stop"))
-              : routeButton("Start", () => void c.change(row, "start"), "primary"))}
-            {routeButton(show ? "Less" : "More", () => { setExpanded(show ? "" : id); setConfirm(""); }, "quiet", show)}
-          </View>
-        </View>
+        </View>}
+      </PortMapping>
+      <View style={{ ...line, gap: 6 }}>
+        {listener && <View style={{ width: 9, height: 9, borderRadius: 5, borderWidth: 1,
+          borderColor: listener.listening ? colors.statusSuccess : muted.color,
+          backgroundColor: listener.listening ? colors.statusSuccess : "transparent" }} />}
+        <Text selectable numberOfLines={1} accessibilityLabel={"Source port " + route.port + ": " +
+          (listener?.listening ? "listening, " : "") + description}
+          style={{ ...muted, flex: 1, fontSize: 12 }}>{description}</Text>
       </View>
       {active && (show || !!mobile) && <View style={{ ...line, flexWrap: "wrap", gap: 10 }}>
         <Text selectable style={muted}>{address} on {name(route.destination)}</Text>
@@ -181,9 +208,11 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
       </Text>}
       {show && <View style={{ backgroundColor: colors.surface0, borderRadius: 8, padding: 12, gap: 12 }}>
         <Text selectable style={muted}>{name(route.source)} · {route.source}{"\n"}{name(route.destination)} · {route.destination}</Text>
-        <PortMapping c={c} row={row} name={name(route.destination)} compact={compact} theme={theme}
-          onSaved={() => { setExpanded(""); setConfirm(""); }} />
-        <TransferSettings theme={theme} row={row} c={c} context={context} mobile={!!mobile} />
+        <Toggle theme={theme} label={"Auto-connect " + context} caption="Auto-connect"
+          checked={route.auto} disabled={!dest || c.saving} height={mobile ? 44 : 32}
+          toggle={() => void c.change(row, "auto")} />
+        {manual ? <TransferSettings theme={theme} row={row} c={c} context={context} mobile={!!mobile} />
+          : typeof route.window === "number" && <Text style={muted}>Send window: {route.window} chunks · Enable transfer settings in Settings → Plugins to change it.</Text>}
         {metrics && active && <>
           <Text style={text}>ACK ↓ {metrics.download.ackMs} ms · ↑ {metrics.upload.ackMs} ms</Text>
           {!!metrics.download.rates[0]?.loadedMs && <Text style={muted}>Values in parentheses: median small-message ACK under load (ms).</Text>}
@@ -243,17 +272,16 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         compact={compact} inline={inline} name={name} theme={theme} close={() => setAdding(false)} />}
       {connected && (!adding || rows.length > 0) && <View style={{ borderWidth: 1, borderRadius: 10, borderColor: colors.border, backgroundColor: colors.surface1 }}>
         {!compact && <View style={{ ...line, paddingHorizontal: 12, paddingVertical: 8 }}>
-          {cells("From", "Port", "To", "Port", true)}
-          <View style={{ ...line, width: actionsWidth }}>
-            <Text style={{ ...muted, width: 92 }}>Status</Text>
-            <Text style={muted}>Auto</Text>
-            <Text style={{ ...muted, marginLeft: "auto" }}>Actions</Text>
+          {cells("From", "Port", "To", null, true)}
+          <View style={{ ...line, width: actions }}>
+            <Text style={{ ...muted, width: 100 }}>Status</Text>
+            <Text style={muted}>Forward</Text>
           </View>
         </View>}
         {rows.length ? rows.map(render) :
           <Text style={{ ...muted, padding: 20 }}>Add a forward to access a service from another host.</Text>}
       </View>}
-      {expanded !== "" && c.rows.size > 0 && <Text style={muted}>Auto reconnects when both hosts are online. Stop disables Auto but keeps the forward.</Text>}
+      {expanded !== "" && c.rows.size > 0 && <Text style={muted}>Auto-connect retries when both hosts are online. Switching a forward off also disables auto-connect.</Text>}
     </View>
   </ScrollView>;
 }

@@ -34,13 +34,15 @@ listeners or browsers; they have been tested with simulated devices.
 
 ## Controls and trust
 
-- **Auto** reconnects a saved forward when its hosts return. **Stop**
-  disables Auto without deleting the row. Use **More** to change the destination
-  port. **Transfer settings** lets you tune the send window. Optional diagnostics
+- Select a destination port to change it. The **Forward** switch starts
+  or stops the listener. Stopping disables auto-connect without deleting the
+  row. Expand **+** for auto-connect, counters and diagnostics. Manual send
+  window controls are optional in plugin settings. Diagnostics
   transfer about 60 or 320 MiB.
 - The destination stores host IDs, ports and preferences in its user's
   home directory. Host status checks read Paseo configuration. The UI
-  uses host names, versions, local TCP listener lists and traffic counters.
+  uses host names, versions, local TCP listeners, process or service
+  names for source ports, and traffic counters.
   Payloads travel through Desktop; the plugin adds no analytics service.
 - Interactive agent tools default to **Read only** for host, route and
   listening-port information. **Off** denies tool calls. **Manage** also

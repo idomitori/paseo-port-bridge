@@ -1,7 +1,7 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { watchPicker } from "./web";
+import { setTooltip, watchPicker } from "./web";
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PanelHost, RoutePanel, Row } from "./panel";
 import type { Entry } from "./inventory";
@@ -11,12 +11,13 @@ export const actionsWidth = 362;
 export const portWidth = 108;
 const compactPortWidth = 104;
 
-export function AutoSwitch({ theme, checked, disabled, label, toggle, caption, height }: {
+export function Toggle({ theme, checked, disabled, label, toggle, caption, height, hint }: {
   theme: PluginScreenProps["theme"]; checked: boolean; disabled: boolean; label: string;
-  toggle(): void; caption?: string; height: number;
+  toggle(): void; caption?: string; height: number; hint?: string;
 }) {
   const colors = theme.colors;
-  return <Pressable accessibilityRole="switch" accessibilityLabel={label}
+  return <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={hint}
+    ref={node => { if (hint) setTooltip(node, hint); }}
     aria-checked={checked} disabled={disabled} onPress={toggle}
     style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: height, opacity: disabled ? 0.5 : 1 }}>
     {caption && <Text style={{ color: colors.foreground, fontSize: theme.fontSize?.sm ?? 13,
@@ -67,13 +68,15 @@ function useDestinationPort(host: PanelHost | undefined, port: number) {
   return { status, refresh: () => recheck(n => n + 1) };
 }
 
-export function PortMapping({ c, row, name, compact, theme, onSaved }: {
-  c: RoutePanel; row: Row; name: string; compact: boolean;
-  theme: PluginScreenProps["theme"]; onSaved(): void;
+export function PortMapping({ c, row, name, compact, theme, globe, children }: {
+  c: RoutePanel; row: Row; name: string; compact: boolean; theme: PluginScreenProps["theme"];
+  globe: React.ReactNode; children(port: React.ReactNode): React.ReactNode;
 }) {
   const { route } = row;
-  const [value, setValue] = useState(String(route.mapped));
-  const mapped = portNumber(value);
+  const [draft, setDraft] = useState<string>();
+  const trigger = useRef<View>(null);
+  const submitAfterCheck = useRef(false);
+  const mapped = portNumber(draft ?? String(route.mapped));
   const changed = mapped !== route.mapped;
   const destination = c.hosts.get(route.destination);
   const problem = !mapped ? "Enter a port between 1 and 65535." :
@@ -82,45 +85,74 @@ export function PortMapping({ c, row, name, compact, theme, onSaved }: {
   const check = useDestinationPort(destination, changed && !problem ? mapped : 0);
   const warning = problem || (check.status === "busy" ? "Port " + mapped + " is in use on " + name + "." : "");
   const checking = check.status === "checking";
-  const disabled = !changed || !!warning || checking || c.saving || !!row.tunnel?.busy;
+  const locked = c.saving || !!row.tunnel?.busy;
+  const disabled = !changed || !!warning || checking || locked;
   const colors = theme.colors;
-  const height = compact ? 44 : 34;
+  const height = compact ? 44 : 32;
   const text = { color: colors.foreground, fontSize: theme.fontSize?.base ?? 14 };
-  async function apply() {
-    if (!disabled && await c.remap(row, mapped)) onSaved();
+  const context = route.mapped + " on " + name;
+  const center = { minHeight: height, alignItems: "center" as const, justifyContent: "center" as const };
+  const restore = useRef(false);
+  function close() {
+    submitAfterCheck.current = false;
+    restore.current = true;
+    setDraft(undefined);
   }
-  return <View style={{ gap: 6 }}>
-    <Text style={{ ...text, fontWeight: "600" }}>Destination port</Text>
-    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-      <TextInput accessibilityLabel={"Destination port on " + name} keyboardType="numeric"
-        value={value} onChangeText={setValue} onSubmitEditing={() => void apply()} selectTextOnFocus
-        editable={!!destination && !c.saving} style={{ ...text, minHeight: height, width: 96, paddingHorizontal: 10,
-          backgroundColor: colors.surface1, borderRadius: 6, borderWidth: 1,
-          borderColor: warning ? colors.statusDanger : colors.border }} />
-      <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
-        onPress={() => void apply()} style={{ minHeight: height, minWidth: 86, paddingHorizontal: 10,
-          justifyContent: "center", alignItems: "center", borderRadius: 6,
-          backgroundColor: changed ? colors.accent : colors.surface2, opacity: disabled ? 0.6 : 1 }}>
-        <Text accessibilityLiveRegion="polite" style={{ ...text, fontWeight: "600", color: changed ? colors.accentForeground : colors.foreground }}>
-          {checking ? "Checking…" : "Apply"}
+  useLayoutEffect(() => {
+    if (draft === undefined && restore.current) {
+      restore.current = false;
+      trigger.current?.focus();
+    }
+  }, [draft]);
+  function apply() {
+    if (!disabled && !c.saving) void c.remap(row, mapped).then(ok => { if (ok) close(); });
+  }
+  // Enter can arrive before the debounce finishes. Never replay a command or
+  // apply a different draft if the user types again while waiting.
+  useEffect(() => {
+    if (!submitAfterCheck.current || checking) return;
+    submitAfterCheck.current = false;
+    if (check.status === "clear") apply();
+  });
+  const control = draft === undefined ? <>
+    <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={"Edit destination port " + context}
+      disabled={!destination || locked} onPress={() => setDraft(String(route.mapped))}
+      style={({pressed}) => ({ ...center, flexDirection: "row", gap: 5, opacity: pressed ? 0.6 : 1 })}>
+      <Text style={text}>{route.mapped}</Text>
+      {!!destination && <Icon name="Pencil" size={13} color={colors.foregroundMuted} />}
+    </Pressable>
+    {globe}
+  </> : <>
+    <TextInput accessibilityLabel={"Destination port " + context} keyboardType="numeric" autoFocus
+      value={draft} onChangeText={value => { submitAfterCheck.current = false; setDraft(value); }}
+      onSubmitEditing={() => { if (checking) submitAfterCheck.current = true; else apply(); }}
+      onKeyPress={e => { if (e.nativeEvent.key === "Escape" && !c.saving) { e.preventDefault(); close(); } }}
+      selectTextOnFocus editable={!!destination && !locked} style={{ ...text, minHeight: height, width: 62,
+        paddingHorizontal: 6, paddingVertical: 0, backgroundColor: colors.surface0, borderRadius: 6,
+        borderWidth: 1, borderColor: warning ? colors.statusDanger : colors.accent }} />
+    <Pressable accessibilityRole="button" accessibilityLabel={"Apply destination port " + context}
+      disabled={disabled} accessibilityState={{ disabled, busy: checking }} onPress={apply}
+      style={{ ...center, width: height, opacity: disabled ? 0.5 : 1 }}>
+      <Icon name={checking ? "Clock" : "Check"} size={18} color={colors.accent} />
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={"Cancel port edit " + context} disabled={c.saving}
+      style={{ ...center, width: height }} onPress={close}>
+      <Icon name="X" size={17} color={colors.foregroundMuted} />
+    </Pressable>
+  </>;
+  return <>
+    {children(control)}
+    {draft !== undefined && (!!warning || check.status === "unknown") &&
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text accessibilityLiveRegion="polite" style={{ ...text, flex: 1, color: warning ? colors.statusDanger : colors.statusWarning }}>
+          {warning || "Port check unavailable. You can still try applying the change."}
         </Text>
-      </Pressable>
-      {changed && <Pressable accessibilityRole="button" disabled={c.saving}
-        style={{ minHeight: height, justifyContent: "center" }} onPress={() => setValue(String(route.mapped))}>
-        <Text style={text}>Reset</Text>
-      </Pressable>}
-    </View>
-    {(!!warning || check.status === "unknown") && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <Text accessibilityLiveRegion="polite" style={{ ...text, flex: 1, color: warning ? colors.statusDanger : colors.statusWarning }}>
-        {warning || "Port check unavailable. You can still try applying the change."}
-      </Text>
-      {(check.status === "busy" || check.status === "unknown") &&
-        <Pressable accessibilityRole="button" disabled={c.saving} onPress={check.refresh}
-          style={{ minHeight: height, justifyContent: "center" }}>
-          <Text style={{ ...text, color: colors.accent }}>Recheck</Text>
-        </Pressable>}
-    </View>}
-  </View>;
+        {(check.status === "busy" || check.status === "unknown") &&
+          <Pressable accessibilityRole="button" disabled={c.saving} onPress={check.refresh} style={center}>
+            <Text style={{ ...text, color: colors.accent }}>Recheck</Text>
+          </Pressable>}
+      </View>}
+  </>;
 }
 
 export function Editor({ c, entries, manage, theme, compact, inline, name, close, viewport }: Props) {
@@ -323,7 +355,7 @@ export function Editor({ c, entries, manage, theme, compact, inline, name, close
   }
 
   const actions = <View style={{ ...row, flexWrap: "wrap", width: inline ? actionsWidth : undefined, paddingTop: inline ? 21 : 0 }}>
-      <AutoSwitch theme={theme} checked={auto} disabled={c.saving} label="Auto-connect"
+      <Toggle theme={theme} checked={auto} disabled={c.saving} label="Auto-connect"
         caption={compact ? "Auto" : "Auto-connect"} height={height} toggle={() => setAuto(!auto)} />
       <View style={{ ...row, marginLeft: "auto" }}>
         <Pressable accessibilityRole="button" disabled={c.saving} onPress={close} style={{ paddingHorizontal: 8, minHeight: height, justifyContent: "center" }}>
