@@ -71,7 +71,9 @@ Desktop also retries a missed host availability update with the latest
 host list, without repeating user commands.
 Turning **Auto-connect** off leaves the current tunnel up. Details also
 show the destination address and traffic counters when available.
-**Delete** removes a forward after confirmation. The manual
+To remove a forward, select the trash icon at the end of its row, then
+**Delete**. Choose **Cancel** to keep it. On Desktop, Escape or clicking
+outside the confirmation also cancels it. The manual
 [send window](technical.md#transfer-window) is hidden by default.
 Closing the screen does not stop forwarding. Reconnecting does not restore
 in-flight TCP transfers.

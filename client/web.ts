@@ -28,7 +28,6 @@ export function watchPicker(trigger: unknown, popup: unknown, viewport: unknown,
     place: (above: boolean, room: number) => void, close: (restoreFocus: boolean) => void) {
   if (Platform.OS !== "web" || !trigger || !popup || !viewport) return;
   const field = trigger as WebView, list = popup as WebView;
-  const doc = field.ownerDocument;
   const rect = field.getBoundingClientRect();
   const bounds = (viewport as WebView).getBoundingClientRect();
   const above = rect.top - bounds.top - 8;
@@ -36,8 +35,16 @@ export function watchPicker(trigger: unknown, popup: unknown, viewport: unknown,
   const flip = below < 240 && above > below;
   place(flip, Math.max(0, Math.floor(flip ? above : below)));
 
+  return watchDismiss(list, close, field, viewport);
+}
+
+export function watchDismiss(container: unknown, close: (restoreFocus: boolean) => void,
+    trigger?: WebView, viewport?: unknown) {
+  if (Platform.OS !== "web" || !container) return;
+  const list = container as WebView;
+  const doc = list.ownerDocument;
   const outside: PickerListener = e => {
-    if (!field.contains(e.target) && !list.contains(e.target)) close(false);
+    if (!trigger?.contains(e.target) && !list.contains(e.target)) close(false);
   };
   const escape: PickerListener = e => {
     if (e.key !== "Escape") return;
@@ -45,7 +52,7 @@ export function watchPicker(trigger: unknown, popup: unknown, viewport: unknown,
     e.stopPropagation();
     close(list.contains(e.target));
   };
-  const scroll: PickerListener = e => { if (e.target === viewport) close(false); };
+  const scroll: PickerListener = e => { if (viewport && e.target === viewport) close(false); };
   const handlers: [string, PickerListener][] = [
     ["pointerdown", outside], ["focusin", outside], ["keydown", escape], ["scroll", scroll],
   ];

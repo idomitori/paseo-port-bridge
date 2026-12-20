@@ -1,6 +1,6 @@
 import { openExternalUrl, useHosts, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { RoutePanel, Row } from "./panel";
 import type { MobileController } from "./mobile";
@@ -8,7 +8,7 @@ import { actionsWidth, Toggle, Editor, PortMapping, portWidth } from "./editor";
 import { HostList, hostInfo, useInventory } from "./hosts";
 import type { Package, Profile } from "../shared/distribution";
 import { slot, origin } from "../shared/routes";
-import { setTooltip } from "./web";
+import { setTooltip, watchDismiss } from "./web";
 import { displaySettings } from "../shared/contracts";
 import { AUTO_MAX, MAX_WINDOW } from "../shared/window";
 
@@ -65,6 +65,58 @@ function TransferSettings({ theme, row, c, context, mobile }: {
   </View>;
 }
 
+function RowActions({ theme, compact, context, available, saving, confirm, setConfirm, remove, children }: {
+  theme: PluginScreenProps["theme"]; compact: boolean; context: string; available: boolean; saving: boolean;
+  confirm: string; setConfirm(id: string): void; remove(): void; children: React.ReactNode;
+}) {
+  // A removed or remapped row must not leave a future row armed for deletion.
+  const id = useId();
+  const confirming = confirm === id;
+  const { colors } = theme;
+  const [hover, setHover] = useState(false);
+  const area = useRef<View>(null);
+  const cancel = useRef<View>(null);
+  const trash = useRef<View>(null);
+  const restore = useRef(false);
+  const size = compact ? 44 : 32;
+  const label = "Delete forward · " + context;
+  useLayoutEffect(() => {
+    if (!confirming) {
+      if (restore.current) trash.current?.focus();
+      restore.current = false;
+      return;
+    }
+    if (!available) { setConfirm(""); return; }
+    // A second click or Enter at the original button must never delete.
+    cancel.current?.focus();
+    return watchDismiss(area.current, focus => { restore.current = focus; setConfirm(""); });
+  }, [confirming, available, setConfirm]);
+  const action = { minHeight: size, justifyContent: "center" as const, alignItems: "center" as const };
+  const text = { fontSize: theme.fontSize?.sm ?? 13, fontWeight: "600" as const };
+  return <View ref={area} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 4 }}>
+    {confirming ? <>
+      <Pressable key="confirm" accessibilityRole="button" accessibilityLabel={"Confirm deletion · " + context}
+        disabled={!available || saving} onPress={remove} style={{ ...action, flex: 1 }}>
+        <Text style={{ ...text, color: colors.statusDanger }}>Delete</Text>
+      </Pressable>
+      <Pressable key="cancel" ref={cancel} accessibilityRole="button" accessibilityLabel={"Cancel deletion · " + context}
+        onPress={() => { restore.current = true; setConfirm(""); }} style={{ ...action, flex: 1 }}>
+        <Text style={{ ...text, color: colors.foreground }}>Cancel</Text>
+      </Pressable>
+    </> : <>
+      {children}
+      <Pressable key="delete" accessibilityRole="button" accessibilityLabel={label}
+        ref={node => { trash.current = node; setTooltip(node, label); }}
+        disabled={!available || saving} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+        onPress={() => { setHover(false); setConfirm(id); }}
+        style={{ ...action, width: size, opacity: !available || saving ? 0.35 : 1 }}>
+        {({ pressed }) => <Icon name="Trash2" size={16}
+          color={hover || pressed ? colors.statusDanger : colors.foregroundMuted} />}
+      </Pressable>
+    </>}
+  </View>;
+}
+
 export function Ports({ theme, layout, host, connections: c, mobile, hostError, getSourceId, getPackage }: Props) {
   const [, update] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -101,7 +153,7 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
   const label = (id: string) => hosts.find(h => h.serverId === id)?.label || c.labels.get(id) || id;
   const name = (id: string) => entries.some(h => h.id !== id && label(h.id) === label(id))
     ? label(id) + " · " + id.slice(-5) : label(id);
-  function button(title: string, action: () => void, kind: "primary" | "quiet" | "danger" | "normal" = "normal",
+  function button(title: string, action: () => void, kind: "primary" | "quiet" | "normal" = "normal",
       context?: string, expanded?: boolean, disabled = c.saving) {
     return <Pressable accessibilityRole="button" disabled={disabled}
       accessibilityLabel={context ? title + " · " + context : undefined}
@@ -111,12 +163,12 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
         backgroundColor: kind === "primary" ? colors.accent : kind === "normal" ? colors.surface2 : undefined })}>
       <Text style={{ ...muted, textAlign: "center", fontWeight: "600",
-        color: kind === "primary" ? colors.accentForeground : kind === "danger" ? colors.statusDanger : colors.foreground }}>
+        color: kind === "primary" ? colors.accentForeground : colors.foreground }}>
         {title}
       </Text>
     </Pressable>;
   }
-  const actions = 206;
+  const actions = 238;
   function cells(source: string, port: string, destination: string, mapped: React.ReactNode, header = false) {
     const hostStyle = { ...(header ? muted : text), flex: 1 };
     const numberStyle = { ...(header ? muted : text), width: inline ? portWidth : 62 };
@@ -163,8 +215,13 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
       listener.process || listener.service || "Process unavailable";
     const title = "Open http://" + address + "/ in this computer’s browser";
     const context = address + " on " + name(route.destination);
-    const routeButton = (title: string, action: () => void, kind?: Parameters<typeof button>[2], open?: boolean) =>
-      button(title, action, kind, context, open);
+    function remove() {
+      if (c.saving || !c.hosts.has(route.destination) || c.rows.get(slot(route)) !== row ||
+          slot(row.route) !== slot(route)) return;
+      setConfirm("");
+      if (show) setExpanded("");
+      void c.change(row, "delete");
+    }
     return <View key={id} style={{ ...border, borderTopWidth: compact && rows[0] === row ? 0 : 1, gap: compact || show ? 8 : 2, paddingHorizontal: 12, paddingVertical: compact ? 10 : 7 }}>
       <PortMapping c={c} row={row} name={name(route.destination)} compact={compact} theme={theme}
         globe={active && !mobile && <Pressable accessibilityRole="button" accessibilityLabel={title}
@@ -180,16 +237,19 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
           {cells(name(route.source), String(route.port), name(route.destination), control)}
           <View style={{ ...line, width: compact ? undefined : actions }}>
             <Text style={{ ...muted, color: tone, width: 100 }}>{state}</Text>
-            <Toggle theme={theme} label={"Forward " + context}
-              hint={enabled ? "Stop forwarding and disable auto-connect" : "Start forwarding"}
-              checked={enabled} disabled={!dest || (!enabled && !online) || c.saving} height={compact ? 44 : 32}
-              toggle={() => void c.change(row, enabled ? "stop" : "start")} />
-            <Pressable accessibilityRole="button" accessibilityLabel={(show ? "Collapse" : "Expand") + " details · " + context}
-              aria-expanded={show} onPress={() => { setExpanded(show ? "" : id); setConfirm(""); }}
-              style={({pressed}) => ({ marginLeft: "auto", width: compact ? 44 : 32, minHeight: compact ? 44 : 32,
-                alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
-              <Icon name={show ? "Minus" : "Plus"} size={18} color={colors.foreground} />
-            </Pressable>
+            <RowActions theme={theme} compact={compact} context={context}
+              available={!!dest} saving={c.saving} confirm={confirm} setConfirm={setConfirm} remove={remove}>
+              <Toggle theme={theme} label={"Forward " + context}
+                hint={enabled ? "Stop forwarding and disable auto-connect" : "Start forwarding"}
+                checked={enabled} disabled={!dest || (!enabled && !online) || c.saving} height={compact ? 44 : 32}
+                toggle={() => void c.change(row, enabled ? "stop" : "start")} />
+              <Pressable accessibilityRole="button" accessibilityLabel={(show ? "Collapse" : "Expand") + " details · " + context}
+                aria-expanded={show} onPress={() => { setExpanded(show ? "" : id); setConfirm(""); }}
+                style={({pressed}) => ({ marginLeft: "auto", width: compact ? 44 : 32, minHeight: compact ? 44 : 32,
+                  alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+                <Icon name={show ? "Minus" : "Plus"} size={18} color={colors.foreground} />
+              </Pressable>
+            </RowActions>
           </View>
         </View>}
       </PortMapping>
@@ -230,14 +290,10 @@ export function Ports({ theme, layout, host, connections: c, mobile, hostError, 
         {active && !t && <Text style={muted}>{mobile ? "Use the address on the destination host, not on this phone." :
           "Traffic is handled by another Desktop client."}</Text>}
         {active && !!t?.result && <Text style={muted}>{t.result}</Text>}
-        <View style={{ ...line, flexWrap: "wrap" }}>
-          {active && t && !t.busy && routeButton("Run speed test · 60 MiB", () => void t.test())}
-          {active && t && !t.busy && routeButton("Test limits · 320 MiB", () => void t.test(true))}
-          {dest && (confirm !== id ? routeButton("Delete", () => setConfirm(id), "danger") : <>
-            {routeButton("Cancel", () => setConfirm(""))}
-            {routeButton("Delete forward?", () => { setConfirm(""); setExpanded(""); void c.change(row, "delete"); }, "danger")}
-          </>)}
-        </View>
+        {active && t && !t.busy && <View style={{ ...line, flexWrap: "wrap" }}>
+          {button("Run speed test · 60 MiB", () => void t.test(), "normal", context)}
+          {button("Test limits · 320 MiB", () => void t.test(true), "normal", context)}
+        </View>}
       </View>}
     </View>;
   }
